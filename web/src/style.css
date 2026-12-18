@@ -1,0 +1,44 @@
+@import "tailwindcss";
+@plugin "daisyui" { themes: light --default; }
+
+body { color:#272938; font:14px/1.6 system-ui,sans-serif; }
+fieldset { display:grid; grid-template-columns:232px minmax(0,1fr); min-height:100dvh; }
+aside { padding:24px 16px; background:#f8f9fb; border-right:1px solid #e7e9ef; }
+strong,button,nav,form,label { display:flex; align-items:center; gap:8px; }
+strong { font-size:16px; padding:0 8px; }
+strong svg { color:#5444cc; width:22px; height:22px; }
+svg { width:16px; height:16px; flex:none; }
+small { display:block; margin:34px 10px 8px; color:#737789; }
+button,select { cursor:pointer; border-radius:7px; padding:6px 10px; }
+button:hover,select { background:#f1f3f7; }
+button[aria-pressed=true] { background:#ebeafd; color:#463ab5; font-weight:600; }
+aside button { width:100%; text-align:left; }
+main { padding:clamp(20px,4vw,60px); min-width:0; }
+h1 { font-size:24px; font-weight:650; letter-spacing:-.025em; }
+nav { margin:20px 0; padding-bottom:14px; border-bottom:1px solid #e7e9ef; flex-wrap:wrap; }
+form,label { border:1px solid #dfe2ea; padding:4px 6px 4px 12px; border-radius:9px; background:white; }
+label { margin-left:auto; color:#646879; }
+form { max-width:440px; margin-top:20px; }
+aside form { flex-wrap:wrap; }
+details { width:100%; color:#646879; font-size:12px; }
+summary { cursor:pointer; }
+details input { width:100%; }
+details small { margin:0; }
+input { min-width:0; flex:1; padding:3px; }
+form button.btn { width:32px; background:#5545ce; color:white; }
+.table { table-layout:fixed; }
+th:last-child { width:40%; }
+select { max-width:100%; font-size:13px; }
+.board { display:flex; gap:14px; overflow:auto; }
+section { flex:1 0 224px; background:#f6f7fa; padding:14px; border-radius:12px; min-height:220px; }
+article { background:white; border:1px solid #e5e7ee; box-shadow:0 2px 3px #20204306; margin-top:12px; padding:14px; border-radius:9px; }
+article select { display:block; margin-top:16px; }
+p { color:#686c82; margin:24px 0; }
+[role=alert] { color:#ae2345; }
+h1,button,article,td,b { overflow-wrap:anywhere; }
+@media(max-width:720px) {
+  fieldset { display:block; }
+  aside { padding:16px; }
+  small { margin-top:16px; }
+  label { width:100%; }
+}

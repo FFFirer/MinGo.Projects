@@ -1,0 +1,42 @@
+$ErrorActionPreference = 'Stop'
+$root = Resolve-Path "$PSScriptRoot/../server"
+dotnet build $root
+if ($LASTEXITCODE) { throw 'Build failed' }
+$db = Join-Path $env:TEMP "projects-$(New-Guid).db"
+$port = Get-Random -Minimum 30000 -Maximum 49000
+$url = "http://127.0.0.1:$port"
+$api = "$url/api/projects"
+$proc = Start-Process dotnet -WorkingDirectory $root -ArgumentList @(
+    'bin/Debug/net10.0/Projects.dll', '--environment', 'Development', '--urls', $url,
+    '--ConnectionStrings:Projects', ('"Data Source=' + $db + '"')
+) -WindowStyle Hidden -PassThru
+try {
+    for ($i = 0; $i -lt 40; $i++) {
+        try { $null = Invoke-RestMethod $api; break }
+        catch { Start-Sleep -Milliseconds 250 }
+    }
+    function Invoke-ProjectsRequest($uri, $body, $method = 'Post', $version = $null) {
+        $headers = @{}
+        if ($version) { $headers['If-Match'] = '"' + $version + '"' }
+        Invoke-RestMethod $uri -Method $method -Headers $headers -Body ($body | ConvertTo-Json) -ContentType 'application/json'
+    }
+    $a = Invoke-ProjectsRequest $api @{name='A'; statuses=@('Draft','Published')}
+    $b = Invoke-ProjectsRequest $api @{name='B'}
+    $items = "$api/$($a.id)/items"
+    $item = Invoke-ProjectsRequest $items @{title='Spec'}
+    $status = $a.fields[0]
+    if ($item.values[0].choiceId -ne $status.choices[0].id) { throw 'Wrong default' }
+    $field = "$items/$($item.id)/fields/$($status.id)"
+    $next = $status.choices[1].id
+    $saved = Invoke-ProjectsRequest $field @{choiceId=$next} Put $item.version
+    try {
+        Invoke-ProjectsRequest $field @{choiceId=$b.fields[0].choices[0].id} Put $saved.version
+        throw 'Foreign option accepted'
+    } catch { if ($_.Exception.Response.StatusCode.value__ -ne 400) { throw } }
+    if ((Invoke-RestMethod "$api/$($b.id)/items").Count) { throw 'Project leak' }
+    if ((Invoke-RestMethod $items)[0].values[0].choiceId -ne $next) { throw 'Write failed' }
+    'PASS'
+} finally {
+    if (!$proc.HasExited) { $proc.Kill(); $proc.WaitForExit() }
+    if (Test-Path $db) { Remove-Item -LiteralPath $db }
+}
