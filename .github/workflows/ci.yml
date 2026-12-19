@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: corepack enable && corepack prepare pnpm@11.9.0 --activate
+      - name: Install locked frontend dependencies
+        run: pnpm --dir web install --frozen-lockfile
+      - name: Restore and build API
+        run: |
+          dotnet restore server/Projects.csproj
+          dotnet build server/Projects.csproj --no-restore
+      - name: P1 data core tests
+        run: dotnet run --project tests/P1
+      - name: P2 views and frontend-contract tests
+        run: dotnet run --project tests/P2
+      - name: P3 access, collaboration, live updates and self-hosting tests
+        run: dotnet run --project tests/P3
+      - name: Build production frontend
+        run: pnpm --dir web build
+      - name: Smoke test
+        run: pwsh ./tests/smoke.ps1
+
+  image:
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build single image
+        run: docker build -t mingo-projects:${{ github.sha }} .
+
+  publish:
+    needs: image
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish tagged image
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER}/mingo-projects:${TAG}"
+          docker build -t "${IMAGE}" .
+          docker push "${IMAGE}"

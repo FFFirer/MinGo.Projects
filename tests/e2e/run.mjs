@@ -14,6 +14,7 @@ let apiPort = 0
 let webPort = 0
 let apiBase = ""
 let webBase = ""
+let apiCookie = ""
 
 function freePort() {
   return new Promise((resolve, reject) => {
@@ -78,13 +79,36 @@ async function waitFor(fn, message, timeout = 8000) {
   throw new Error(`Timed out: ${message}${lastError ? ` (${lastError.message})` : ""}`)
 }
 
+function captureCookie(response) {
+  const values = typeof response.headers.getSetCookie === "function"
+    ? response.headers.getSetCookie() : [response.headers.get("set-cookie")].filter(Boolean)
+  for (const raw of values) {
+    const pair = raw.split(";")[0]
+    if (pair.startsWith("mingo_session=")) apiCookie = pair
+  }
+}
+
+async function authApi(path, body) {
+  const response = await fetch(`http://127.0.0.1:${apiPort}${path}`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  })
+  captureCookie(response)
+  const text = await response.text()
+  if (!response.ok) throw new Error(`${path}: ${response.status} ${text}`)
+  return text ? JSON.parse(text) : undefined
+}
+
 async function api(method, suffix, body, version, expected) {
   const headers = {}
+  if (apiCookie) headers.Cookie = apiCookie
   if (body !== undefined) headers["Content-Type"] = "application/json"
   if (version !== undefined) headers["If-Match"] = `"${version}"`
-  const response = await fetch(apiBase + suffix, {
+  const url = suffix.startsWith("/api/") ? `http://127.0.0.1:${apiPort}${suffix}` : apiBase + suffix
+  const response = await fetch(url, {
     method, headers, body: body === undefined ? undefined : JSON.stringify(body)
   })
+  captureCookie(response)
   const text = await response.text()
   const ok = expected !== undefined ? response.status === expected : response.ok
   if (!ok) throw new Error(`${method} ${suffix}: ${response.status} ${text.slice(0, 1000)}`)
@@ -122,7 +146,7 @@ function startStaticServer() {
     if (url.pathname.startsWith("/api")) {
       const proxy = createHttpRequest({
         hostname: "127.0.0.1", port: apiPort, path: request.url, method: request.method,
-        headers: { ...request.headers, host: `127.0.0.1:${apiPort}` }
+        headers: { ...request.headers, host: request.headers.host ?? `127.0.0.1:${apiPort}` }
       }, upstream => {
         response.writeHead(upstream.statusCode ?? 500, upstream.headers)
         upstream.pipe(response)
@@ -165,18 +189,23 @@ async function setup() {
   apiProcess.stderr.on("data", chunk => { stderr += chunk.toString() })
   await waitFor(async () => {
     if (apiProcess.exitCode !== null) throw new Error(`API exited: ${stderr}`)
-    const response = await fetch(apiBase)
+    const response = await fetch(`http://127.0.0.1:${apiPort}/health`)
     return response.ok
   }, "API startup", 20000)
   staticServer = await startStaticServer()
   webPort = staticServer.address().port
   webBase = `http://127.0.0.1:${webPort}`
+  await authApi("/api/auth/setup", { username: "owner", displayName: "Owner", password: "secret" })
 
   const { chromium } = loadPlaywright()
   const executablePath = chromiumExecutable(chromium)
   browser = await chromium.launch({ headless: true, executablePath })
   context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
   await context.tracing.start({ screenshots: true, snapshots: true, sources: true })
+  const login = await context.request.post(`${webBase}/api/auth/login`, {
+    data: { username: "owner", password: "secret" }
+  })
+  check(login.ok(), "browser context login failed")
 }
 
 function trackPage(page) {
@@ -190,7 +219,7 @@ function trackPage(page) {
 }
 
 async function openView(page, projectId, viewId) {
-  await page.goto(`${webBase}/projects/${projectId}/views/${viewId}`, { waitUntil: "networkidle" })
+  await page.goto(`${webBase}/projects/${projectId}/views/${viewId}`, { waitUntil: "load" })
 }
 
 async function rowIds(page) {
@@ -242,7 +271,7 @@ async function scenarioViews(page) {
   await waitFor(async () => queries > 0, "query resumes after repair")
   check((await rowIds(page)).length === 1 && (await rowIds(page))[0] === item.id, "repaired filter returns matching item")
 
-  await page.goto(`${webBase}/projects/${other.id}/views/${view.id}`, { waitUntil: "networkidle" })
+  await page.goto(`${webBase}/projects/${other.id}/views/${view.id}`, { waitUntil: "load" })
   await page.getByText("视图不存在，或不属于当前项目。").waitFor()
   check(await page.locator(".data-table").count() === 0, "cross-project view link does not open")
   page.off("request", onQuery)
@@ -305,7 +334,7 @@ async function scenarioTable(page) {
   const savedItem = savedItems.find(i => i.title === "唯一任务")
   check(savedItem.values.some(v => v.fieldId === estimateField.id && v.value === 42 && typeof v.value === "number"),
     "number value persisted as number")
-  await page.reload({ waitUntil: "networkidle" })
+  await page.reload({ waitUntil: "load" })
   await page.getByRole("button", { name: "唯一任务", exact: true }).waitFor()
   await waitFor(async () => (await page.getByRole("button", { name: "编辑 唯一任务 的 估算" }).innerText()) === "42",
     "number value survives reload")
@@ -322,7 +351,7 @@ async function scenarioTable(page) {
   const savedView = await api("GET", `/${project.id}/views/${tableView.id}`)
   check(savedView.config.columns[0].fieldId === estimateField.id && savedView.config.columns[0].visible === false &&
     savedView.config.columns.find(c => c.fieldId === status.id).width === 210, "column config saved")
-  await page.reload({ waitUntil: "networkidle" })
+  await page.reload({ waitUntil: "load" })
   await page.getByRole("button", { name: "唯一任务", exact: true }).waitFor()
   check(await page.getByRole("columnheader", { name: "估算" }).count() === 0, "hidden column omitted from table")
 
@@ -332,7 +361,7 @@ async function scenarioTable(page) {
       ? "**ok** <script>window.__xss=1</script> [bad](javascript:alert(1))"
       : `Body ${i}`)
   }
-  await page.reload({ waitUntil: "networkidle" })
+  await page.reload({ waitUntil: "load" })
   await page.getByLabel("搜索工作项").fill("Report")
   await waitFor(async () => (await page.locator("tbody tr[data-item-id]").count()) === 30, "search shows 30 rows")
   const detailButton = page.getByRole("button", { name: "打开 Report 30 详情" })
@@ -373,7 +402,7 @@ async function scenarioTable(page) {
   await page.evaluate(() => window.scrollTo(0, 0))
   check(scrollBefore >= 0, "scroll measured")
   const reportItem = (await api("GET", `/${project.id}/items`)).find(item => item.title === "Report 1")
-  await page.goto(`${webBase}/projects/${project.id}/views/${tableView.id}/${reportItem.id}`, { waitUntil: "networkidle" })
+  await page.goto(`${webBase}/projects/${project.id}/views/${tableView.id}/${reportItem.id}`, { waitUntil: "load" })
   await page.getByRole("dialog", { name: "工作项详情" }).waitFor()
   await page.keyboard.press("Escape")
   await page.getByRole("dialog", { name: "工作项详情" }).waitFor({ state: "detached" })
@@ -454,7 +483,7 @@ async function scenarioToolbar(page) {
   await waitFor(async () => (await rowIds(page)).length === 1, "reset restores results")
   const sharedPage = await context.newPage()
   trackPage(sharedPage)
-  await sharedPage.goto(shareUrl, { waitUntil: "networkidle" })
+  await sharedPage.goto(shareUrl, { waitUntil: "load" })
   await waitFor(async () => (await sharedPage.getByLabel("搜索工作项").inputValue()) === "任务",
     "shared link restores saved search")
   await waitFor(async () => (await sharedPage.locator("tbody tr[data-item-id]").count()) === 1,
@@ -534,7 +563,7 @@ async function scenarioBoard(page) {
   await page.getByRole("button", { name: "关闭列设置" }).click()
   await page.getByRole("button", { name: "保存视图" }).click()
   await page.getByText("未保存").waitFor({ state: "detached" })
-  await page.reload({ waitUntil: "networkidle" })
+  await page.reload({ waitUntil: "load" })
   await waitBoardCards(page, 4)
   check((await page.locator(`[data-item-id="${items[0].id}"] .card-values`).innerText()).includes("Low"),
     "card field setting persists")
@@ -545,7 +574,7 @@ async function scenarioBoard(page) {
     const order = await page.locator(`[data-group="${todo}"] .board-card`).evaluateAll(cards => cards.map(c => c.dataset.itemId))
     return order[0] === items[1].id
   }, "keyboard move within column")
-  await page.reload({ waitUntil: "networkidle" })
+  await page.reload({ waitUntil: "load" })
   await waitBoardCards(page, 4)
   check((await page.locator(`[data-group="${todo}"] .board-card`).evaluateAll(cards => cards.map(c => c.dataset.itemId)))[0] === items[1].id,
     "manual order persists after refresh")
@@ -590,7 +619,7 @@ async function scenarioBoard(page) {
     const target = await page.locator(`[data-group="${dev}"] .board-card`).evaluateAll(cards => cards.map(c => c.dataset.itemId))
     return target.includes(items[0].id)
   }, "successful cross-column move")
-  await page.reload({ waitUntil: "networkidle" })
+  await page.reload({ waitUntil: "load" })
   await waitBoardCards(page, 4)
   check((await page.locator(`[data-group="${dev}"] .board-card`).evaluateAll(cards => cards.map(c => c.dataset.itemId))).includes(items[0].id),
     "cross-column move persists")
@@ -629,7 +658,7 @@ async function scenarioRegression(page) {
   check((await page.locator("tbody tr[data-item-id]").innerText()).includes("#1"), "restored number unchanged")
 
   // Content project never sees dev item and keeps its own number.
-  await page.goto(`${webBase}/projects/${content.id}/views/${contentViews.find(v => v.config.layout === "table").id}`, { waitUntil: "networkidle" })
+  await page.goto(`${webBase}/projects/${content.id}/views/${contentViews.find(v => v.config.layout === "table").id}`, { waitUntil: "load" })
   await waitRows(page, 1)
   await page.getByLabel("搜索工作项").fill("同名任务")
   await waitFor(async () => (await rowIds(page)).length === 1, "content project shows only its item")
@@ -679,7 +708,7 @@ async function scenarioRegression(page) {
   await page.getByLabel("编辑 任务丙 的 状态").press("Enter")
   await waitFor(async () => (await page.getByRole("button", { name: "编辑 任务丙 的 状态" }).innerText()) === "评审",
     "status changed")
-  await page.reload({ waitUntil: "networkidle" })
+  await page.reload({ waitUntil: "load" })
   await page.getByLabel("搜索工作项").fill("任务")
   await waitFor(async () => (await rowIds(page)).length === 4, "tasks after reload")
   check((await page.getByRole("button", { name: "编辑 任务丙 的 优先级" }).innerText()) === "紧急" &&
@@ -734,6 +763,116 @@ async function scenarioRegression(page) {
   console.log("PASS 2E dual-project fixture, table/board parity, narrow reset and keyboard focus")
 }
 
+async function scenarioP3(page) {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const project = await createProject("P3协作", ["Todo", "Dev"])
+  const pid = project.id
+  const status = project.fields[0]
+  const statusId = status.id
+  const devChoice = status.choices[1].id
+  await api("POST", "/api/users", { username: "editor", displayName: "Editor", password: "secret" })
+  await api("POST", "/api/users", { username: "viewer", displayName: "Viewer", password: "secret" })
+  await api("POST", `/${pid}/members`, { username: "editor", role: "Editor" })
+  await api("POST", `/${pid}/members`, { username: "viewer", role: "Viewer" })
+  const item = await createItem(pid, "协作任务", "base")
+  const views = await api("GET", `/${pid}/views`)
+  const tableView = views.find(v => v.config.layout === "table")
+  const viewUrl = `${webBase}/projects/${pid}/views/${tableView.id}`
+
+  const ownerSse = page.waitForRequest(request => request.url().includes(`/${pid}/events`))
+  await openView(page, pid, tableView.id)
+  await ownerSse
+
+  async function loginContext(username) {
+    const extra = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+    const extraPage = await extra.newPage()
+    trackPage(extraPage)
+    await extraPage.goto(viewUrl, { waitUntil: "load" })
+    await extraPage.getByLabel("用户名").fill(username)
+    await extraPage.getByLabel("密码").fill("secret")
+    await extraPage.getByRole("button", { name: "登录", exact: true }).click()
+    await extraPage.getByRole("heading", { name: "P3协作" }).waitFor()
+    await waitRows(extraPage, 1)
+    return { extra, extraPage }
+  }
+  const editor = await loginContext("editor")
+  const viewer = await loginContext("viewer")
+  const editorPage = editor.extraPage
+  const viewerPage = viewer.extraPage
+
+  await editorPage.getByRole("button", { name: "打开 协作任务 详情" }).click()
+  await editorPage.getByRole("dialog", { name: "工作项详情" }).waitFor()
+  await editorPage.getByLabel("发表评论").fill("来自 Editor 的评论")
+  await editorPage.getByRole("button", { name: "发表评论" }).click()
+  await editorPage.getByText("来自 Editor 的评论", { exact: true }).first().waitFor()
+  check((await editorPage.getByRole("region", { name: "评论" }).innerText()).includes("Editor"), "comment shows author")
+  check((await editorPage.getByRole("region", { name: "活动" }).innerText()).includes("发表评论"), "activity timeline shows comment")
+
+  await viewerPage.getByRole("button", { name: "打开 协作任务 详情" }).click()
+  await viewerPage.getByRole("dialog", { name: "工作项详情" }).waitFor()
+  await viewerPage.getByText("来自 Editor 的评论", { exact: true }).waitFor()
+  check(await viewerPage.getByLabel("发表评论").count() === 0, "viewer sees no comment form")
+  await viewerPage.getByRole("button", { name: "关闭详情" }).click()
+
+  // Two windows begin from the same version and submit different bodies; later save sees conflict panel.
+  await page.getByRole("button", { name: "打开 协作任务 详情" }).click()
+  await page.getByRole("dialog", { name: "工作项详情" }).waitFor()
+  await page.getByRole("button", { name: "编辑详情" }).click()
+  await page.getByLabel("详情正文").fill("Owner 第一版")
+  await editorPage.getByRole("button", { name: "编辑详情" }).click()
+  await editorPage.getByLabel("详情正文").fill("Editor 第二版")
+  await page.getByRole("button", { name: "保存", exact: true }).click()
+  await waitFor(async () => (await api("GET", `/${pid}/items/${item.id}`)).body === "Owner 第一版",
+    "owner body saved")
+  await page.getByRole("button", { name: "关闭详情" }).click()
+  await editorPage.getByRole("button", { name: "保存", exact: true }).click()
+  const conflict = editorPage.getByRole("alert", { name: "版本冲突" })
+  await conflict.waitFor()
+  const conflictText = await conflict.innerText()
+  check(conflictText.includes("Editor 第二版") && conflictText.includes("Owner 第一版"),
+    "conflict panel shows local and current body")
+  check((await api("GET", `/${pid}/items/${item.id}`)).body === "Owner 第一版",
+    "conflict did not auto overwrite")
+  await editorPage.getByRole("button", { name: "确认覆盖" }).click()
+  await waitFor(async () => (await api("GET", `/${pid}/items/${item.id}`)).body === "Editor 第二版",
+    "confirmed overwrite submitted")
+  await editor.extra.close()
+
+  // Committed edits trigger an SSE refresh in the other window.
+  const current = await api("GET", `/${pid}/items/${item.id}`)
+  await api("PATCH", `/${pid}/items/${item.id}`, { title: "实时标题" }, current.version)
+  await page.getByRole("button", { name: "实时标题", exact: true }).waitFor({ timeout: 8000 })
+
+  // Offline period: server changes while a local inline draft exists; reconnect syncs data and keeps draft.
+  await page.getByRole("button", { name: "编辑标题 实时标题" }).click()
+  const titleEditor = page.getByLabel("编辑标题 实时标题")
+  await titleEditor.fill("本地未提交")
+  await context.setOffline(true)
+  const latest = await api("GET", `/${pid}/items/${item.id}`)
+  await api("PUT", `/${pid}/items/${item.id}/fields/${statusId}`, { value: devChoice }, latest.version)
+  await context.setOffline(false)
+  await waitFor(async () => (await page.getByRole("button", { name: "编辑 实时标题 的 状态" }).innerText()) === "Dev",
+    "reconnect refreshes server state", 12000)
+  check((await titleEditor.inputValue()) === "本地未提交", "local draft preserved during reconnect")
+  await titleEditor.press("Escape")
+  await page.getByRole("button", { name: "实时标题", exact: true }).waitFor()
+  check((await api("GET", `/${pid}/items/${item.id}`)).title === "实时标题", "discarded draft not saved")
+
+  // Removing a connected viewer closes their stream and removes project access in the UI.
+  const viewerSse = viewerPage.waitForRequest(request => request.url().includes(`/${pid}/events`))
+  await openView(viewerPage, pid, tableView.id)
+  await viewerSse
+  const members = await api("GET", `/${pid}/members`)
+  const viewerUser = members.find(member => member.username === "viewer")
+  await api("DELETE", `/${pid}/members/${viewerUser.userId}`, undefined, undefined, 204)
+  await waitFor(async () => new URL(viewerPage.url()).pathname === "/", "removed viewer leaves workspace", 8000)
+  check(await viewerPage.getByRole("link", { name: "P3协作" }).count() === 0, "removed project hidden")
+  await viewerPage.getByRole("button", { name: "退出登录" }).click()
+  await viewerPage.getByRole("button", { name: "登录", exact: true }).waitFor()
+  await viewer.extra.close()
+  console.log("PASS 3A-3C login UI, comments/activity, conflict panel, SSE live sync, offline draft, member removal")
+}
+
 async function main() {
   await setup()
   const page = await context.newPage()
@@ -744,10 +883,12 @@ async function main() {
     await scenarioToolbar(page)
     await scenarioBoard(page)
     await scenarioRegression(page)
+    await scenarioP3(page)
     if (pageErrors.length) throw new Error(`Browser errors:\n${pageErrors.join("\n")}`)
   } catch (error) {
     mkdirSync(artifacts, { recursive: true })
     const suffix = `${Date.now()}`
+    try { console.error("PAGE BODY:\n" + (await page.locator("body").innerText()).slice(0, 3000)) } catch { /* ignore */ }
     try { await page.screenshot({ path: path.join(artifacts, `failure-${suffix}.png`), fullPage: true }) } catch { /* ignore */ }
     try { await context.tracing.stop({ path: path.join(artifacts, `trace-${suffix}.zip`) }) } catch { /* ignore */ }
     console.error(error)

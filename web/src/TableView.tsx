@@ -1,22 +1,14 @@
 import { createEffect, createSignal, Show } from "solid-js"
 import { Eye, Pencil, Plus, createElement } from "lucide"
-import { api, ApiError, errorMessage, type Field, type Item, type Project, type ViewConfig } from "./api"
-import { FIELD_TYPES, fieldValue } from "./query"
+import { api, ApiError, errorMessage, type Field, type Item, type Member, type Project, type ViewConfig } from "./api"
+import { displayFieldValue, fieldValue } from "./query"
 
-type Editing = { itemId: string; column: string; draft: string | string[] }
-
-function displayValue(field: Field, value: unknown): string {
-  if (value === undefined || value === null || value === "") return "未设置"
-  if (field.type === "SingleSelect") return field.choices.find(c => c.id === value)?.name ?? String(value)
-  if (field.type === "MultiSelect" && Array.isArray(value))
-    return value.map(id => field.choices.find(c => c.id === id)?.name ?? id).join("、")
-  if (field.type === "Boolean") return value === true ? "是" : "否"
-  return String(value)
-}
+type Editing = { itemId: string; column: string; draft: string | string[]; version: number }
 
 export function TableView(props: {
   project: Project
   config: ViewConfig
+  members: Member[]
   items: Item[]
   total: number
   hasMore: boolean
@@ -73,7 +65,7 @@ export function TableView(props: {
       else draft = value === undefined ? "" : String(value)
     }
     setCellError(null)
-    setEditing({ itemId: item.id, column, draft })
+    setEditing({ itemId: item.id, column, draft, version: item.version })
   }
 
   function cancelEdit(item: Item, column: string) {
@@ -94,16 +86,17 @@ export function TableView(props: {
     if (!current || current.itemId !== item.id || current.column !== column || committing) return
     committing = true
     const draft = current.draft
+    const baseVersion = current.version
     setCellError(null)
     try {
       let saved: Item
       if (column === "title") {
         const title = String(draft).trim()
         if (!title) throw new Error("标题不能为空")
-        saved = await api.updateItem(props.project.id, item.id, { title }, item.version)
+        saved = await api.updateItem(props.project.id, item.id, { title }, baseVersion)
       } else if (field) {
         let value: unknown
-        if (field.type === "MultiSelect") {
+        if (field.type === "MultiSelect" || field.type === "User") {
           const ids = Array.isArray(draft) ? draft : []
           value = ids.length ? ids : undefined
         } else if (field.type === "Boolean") {
@@ -123,7 +116,7 @@ export function TableView(props: {
         } else {
           value = String(draft)
         }
-        saved = await api.setFieldValue(props.project.id, item.id, field.id, value, item.version)
+        saved = await api.setFieldValue(props.project.id, item.id, field.id, value, baseVersion)
       } else {
         setEditing(null)
         return
@@ -133,8 +126,15 @@ export function TableView(props: {
       await props.onItemChanged(saved)
       queueMicrotask(() => focusCell(item.id, column))
     } catch (e) {
-      const message = e instanceof ApiError ? errorMessage(e)
+      let message = e instanceof ApiError ? errorMessage(e)
         : e instanceof Error ? e.message : errorMessage(e)
+      if (e instanceof ApiError && e.status === 412 && e.detail) {
+        const current = e.detail as Item
+        const currentValue = column === "title"
+          ? current.title
+          : field ? displayFieldValue(field, fieldValue(current, field.id), props.members) : ""
+        message = `${message} 当前值：${currentValue}`
+      }
       setCellError({ itemId: item.id, column, message })
     } finally { committing = false }
   }
@@ -202,11 +202,14 @@ export function TableView(props: {
         <option value="false">否</option>
       </select>
     }
-    if (field.type === "MultiSelect") {
+    if (field.type === "MultiSelect" || field.type === "User") {
       const selected = () => Array.isArray(draft()) ? draft() as string[] : []
+      const options = field.type === "User"
+        ? props.members.map(m => ({ id: m.userId, name: m.displayName || m.username }))
+        : field.choices.map(c => ({ id: c.id, name: c.name }))
       return <div class="multi-editor" tabindex="0" aria-label={label}
         ref={el => queueMicrotask(() => el.focus())} onKeyDown={keyDown}>
-        {field.choices.map(c => <label class="check">
+        {options.map(c => <label class="check">
           <input type="checkbox" checked={selected().includes(c.id)}
             onChange={e => {
               const next = e.currentTarget.checked
@@ -289,7 +292,7 @@ export function TableView(props: {
                     fallback={<button type="button" class="cell-value"
                       aria-label={`编辑 ${item.title} 的 ${field().name}`}
                       onClick={() => startEdit(item, column.fieldId, field())}>
-                      {displayValue(field(), value())}
+                      {displayFieldValue(field(), value(), props.members)}
                     </button>}>
                     {editor(item, column.fieldId, field())}
                   </Show>

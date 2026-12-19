@@ -6,8 +6,20 @@ export type Field = {
 export type Project = { id: string; name: string; description: string; archivedAt: string | null; fields: Field[] }
 export type FieldValue = { fieldId: string; choiceId: string | null; value: unknown }
 export type Item = {
-  id: string; projectId: string; number: number; rank: string; title: string; body: string
+  id: string; projectId: string; number: number; rank: string; parentId?: string | null; title: string; body: string
   createdAt: string; isArchived: boolean; version: number; values: FieldValue[]
+}
+export type User = { id: string; username: string; displayName: string }
+export type AuthStatus = { initialized: boolean; user: User | null }
+export type Member = { userId: string; username: string; displayName: string; role: "Owner" | "Editor" | "Viewer" }
+export type Comment = {
+  id: string; workItemId: string; authorId: string; authorUsername: string
+  authorDisplayName: string; body: string; createdAt: string
+}
+export type Activity = {
+  id: string; workItemId: string; actorId: string; actorUsername: string; actorDisplayName: string
+  type: string; field: string | null; fieldId: string | null
+  oldValue: unknown; newValue: unknown; summary: string | null; createdAt: string
 }
 export type FilterNode = {
   op: string
@@ -47,12 +59,14 @@ export class ApiError extends Error {
   code: string
   status: number
   path: string | null
-  constructor(status: number, code: string, path: string | null) {
+  detail: unknown
+  constructor(status: number, code: string, path: string | null, detail: unknown = null) {
     super(code)
     this.name = "ApiError"
     this.status = status
     this.code = code
     this.path = path
+    this.detail = detail
   }
 }
 
@@ -94,7 +108,24 @@ const errorText: Record<string, string> = {
   invalid_input: "输入格式无效。",
   invalid_query: "查询参数无效。",
   empty_selection: "多选条件至少需要一个选项。",
-  rank_exhausted: "无法计算排序位置，请重试。"
+  rank_exhausted: "无法计算排序位置，请重试。",
+  unauthorized: "请先登录。",
+  forbidden: "当前角色无权执行此操作。",
+  invalid_origin: "请求来源无效。",
+  invalid_credentials: "用户名或密码错误。",
+  already_initialized: "系统已完成初始化，请直接登录。",
+  invalid_username: "用户名不能为空且不能超过 100 个字符。",
+  invalid_password: "密码不能为空。",
+  duplicate_username: "用户名已存在。",
+  user_not_found: "用户不存在。",
+  member_exists: "该用户已经是项目成员。",
+  member_not_found: "成员不存在。",
+  invalid_role: "角色无效。",
+  last_owner: "至少需要保留一位项目所有者。",
+  invalid_member: "只能选择当前项目成员。",
+  invalid_parent: "父工作项必须是同一项目中的其他工作项。",
+  parent_cycle: "父子关系不能形成循环。",
+  invalid_comment: "评论内容不能为空且不能超过 10000 个字符。"
 }
 
 export function errorMessage(error: unknown): string {
@@ -121,12 +152,16 @@ async function request<T>(path: string, init?: RequestInit & { version?: number 
   if (!response.ok) {
     let code = "request_failed"
     let errorPath: string | null = null
+    let detail: unknown = null
     try {
       const body = await response.json()
       code = body.error ?? body.code ?? code
       errorPath = body.path ?? null
+      detail = body.detail ?? null
     } catch { /* non-JSON error */ }
-    throw new ApiError(response.status, code, errorPath)
+    if (response.status === 401 && !path.startsWith("/api/auth/"))
+      window.dispatchEvent(new CustomEvent("mingo-auth-expired"))
+    throw new ApiError(response.status, code, errorPath, detail)
   }
   if (response.status === 204) return undefined as T
   return await response.json() as T
@@ -142,6 +177,14 @@ function send<T>(method: string, path: string, body?: unknown, extra?: { version
 }
 
 export const api = {
+  authStatus: () => request<AuthStatus>("/api/auth/status"),
+  setup: (input: { username: string; displayName: string; password: string }) =>
+    send<User>("POST", "/api/auth/setup", input),
+  login: (input: { username: string; password: string }) => send<User>("POST", "/api/auth/login", input),
+  logout: () => send<void>("POST", "/api/auth/logout"),
+  createUser: (input: { username: string; displayName: string; password: string }) =>
+    send<User>("POST", "/api/users", input),
+
   listProjects: (archived = false) => request<Project[]>(base() + `?archived=${archived}`),
   createProject: (input: { name: string; statuses?: string[]; description?: string }) => send<Project>("POST", base(), input),
   getProject: (projectId: string) => request<Project>(base(projectId)),
@@ -149,6 +192,14 @@ export const api = {
     send<Project>("PATCH", base(projectId), patch),
   archiveProject: (projectId: string, archive: boolean) =>
     send<Project>("POST", base(projectId) + (archive ? "/archive" : "/restore")),
+
+  listMembers: (projectId: string) => request<Member[]>(base(projectId) + "/members"),
+  addMember: (projectId: string, input: { username: string; role: string }) =>
+    send<Member>("POST", base(projectId) + "/members", input),
+  updateMember: (projectId: string, userId: string, role: string) =>
+    send<Member>("PATCH", base(projectId) + `/members/${userId}`, { role }),
+  deleteMember: (projectId: string, userId: string) =>
+    send<void>("DELETE", base(projectId) + `/members/${userId}`),
 
   listViews: (projectId: string) => request<SavedView[]>(base(projectId) + "/views"),
   getView: (projectId: string, viewId: string) => request<SavedView>(base(projectId) + `/views/${viewId}`),
@@ -165,7 +216,7 @@ export const api = {
   createItem: (projectId: string, input: { title: string; body?: string }) =>
     send<Item>("POST", base(projectId) + "/items", input),
   getItem: (projectId: string, itemId: string) => request<Item>(base(projectId) + `/items/${itemId}`),
-  updateItem: (projectId: string, itemId: string, patch: { title?: string; body?: string }, version: number) =>
+  updateItem: (projectId: string, itemId: string, patch: { title?: string; body?: string; parentId?: string | null }, version: number) =>
     send<Item>("PATCH", base(projectId) + `/items/${itemId}`, patch, { version }),
   archiveItem: (projectId: string, itemId: string, archive: boolean, version: number) =>
     send<Item>("POST", base(projectId) + `/items/${itemId}/${archive ? "archive" : "restore"}`, {}, { version }),
@@ -189,5 +240,12 @@ export const api = {
   choiceImpact: (projectId: string, fieldId: string, choiceId: string) =>
     request<{ count: number; isDefault: boolean }>(base(projectId) + `/fields/${fieldId}/choices/${choiceId}/impact`),
   deleteChoice: (projectId: string, fieldId: string, choiceId: string, replacement?: string) =>
-    send<Field>("DELETE", base(projectId) + `/fields/${fieldId}/choices/${choiceId}` + (replacement ? `?replacement=${replacement}` : ""))
+    send<Field>("DELETE", base(projectId) + `/fields/${fieldId}/choices/${choiceId}` + (replacement ? `?replacement=${replacement}` : "")),
+
+  listComments: (projectId: string, itemId: string) =>
+    request<Comment[]>(base(projectId) + `/items/${itemId}/comments`),
+  addComment: (projectId: string, itemId: string, body: string) =>
+    send<Comment>("POST", base(projectId) + `/items/${itemId}/comments`, { body }),
+  listActivities: (projectId: string, itemId: string) =>
+    request<Activity[]>(base(projectId) + `/items/${itemId}/activity`)
 }

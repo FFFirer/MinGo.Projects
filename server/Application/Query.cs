@@ -19,6 +19,7 @@ public partial class Workspace
     public async Task<QueryResult> Query(Guid projectId, ItemQuery q)
     {
         if (q.Limit is < 1 or > 100) throw new Fault("invalid_limit");
+        await RequireProjectRole(projectId, "Viewer");
         var project = await Projects.AsNoTracking().SingleOrDefaultAsync(p => p.Id == projectId)
             ?? throw new Fault("project_not_found", 404);
         var source = Items(projectId).AsNoTracking().Where(i => i.IsArchived == q.Archived);

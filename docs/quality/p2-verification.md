@@ -37,7 +37,10 @@ PASS 2B quick add, Escape cancel, number validation, columns, safe Markdown, foc
 PASS 2C unified query, save/reset/share, view copy, stale response isolation
 PASS 2D optional/unset columns, atomic conflict rollback, keyboard moves, explicit sort lock
 PASS 2E dual-project fixture, table/board parity, narrow reset and keyboard focus
+PASS 3A-3C login UI, comments/activity, conflict panel, SSE live sync, offline draft, member removal
 ```
+
+（最后一行是 P3 阶段追加到同一浏览器脚本的回归场景，见 [P3 验证记录](p3-verification.md)。）
 
 回归同时执行 P1 数据核心测试、冒烟脚本、前端生产构建与 OpenSpec 校验：
 

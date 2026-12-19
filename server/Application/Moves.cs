@@ -47,7 +47,7 @@ public partial class Workspace
     {
         var item = await Find(projectId, itemId);
         if (string.IsNullOrWhiteSpace(etag)) throw new Fault("version_required", 428);
-        if (etag != Tag(item.Version)) throw new Fault("version_conflict", 412);
+        if (etag != Tag(item.Version)) throw new Fault("version_conflict", 412) { Detail = Map(item) };
         if (item.IsArchived) throw new Fault("item_archived", 409);
 
         var field = FieldById(p, input.FieldId);
@@ -98,11 +98,16 @@ public partial class Workspace
                 ?? throw new Fault("rank_exhausted", 409);
         }
 
+        var oldChoice = item.Values.FirstOrDefault(v => v.FieldId == field.Id)?.ChoiceId;
+        var oldRank = item.Rank;
         if (input.ChoiceId is Guid next)
             SetValue(item, field, JsonSerializer.SerializeToElement(next));
         else
             item.Values.RemoveAll(v => v.FieldId == field.Id);
         item.Rank = rank;
+        LogActivity(p, item.Id, "item.moved", field.Key, field.Id,
+            new { choiceId = oldChoice, rank = oldRank },
+            new { choiceId = input.ChoiceId, rank }, "移动工作项");
         item.Version++;
         return Map(item);
     });

@@ -2,9 +2,10 @@ import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-j
 import { useNavigate, useParams } from "@solidjs/router"
 import { AlertTriangle, Home, RotateCcw, createElement } from "lucide"
 import {
-  api, errorMessage,
-  type Item, type Project, type QueryGroup, type SavedView, type ViewConfig, type ViewIssue
+  api, ApiError, errorMessage,
+  type Item, type Member, type Project, type QueryGroup, type SavedView, type ViewConfig, type ViewIssue
 } from "./api"
+import { useAuth } from "./Auth"
 import { BoardView } from "./BoardView"
 import { DetailDrawer } from "./DetailDrawer"
 import { Sidebar } from "./Sidebar"
@@ -133,8 +134,11 @@ function cloneGroups(groups: QueryGroup[]): QueryGroup[] {
 export function WorkspacePage() {
   const params = useParams()
   const navigate = useNavigate()
+  const auth = useAuth()
 
   const [projects, setProjects] = createSignal<Project[]>([])
+  const [members, setMembers] = createSignal<Member[]>([])
+  const [liveState, setLiveState] = createSignal("")
   const [project, setProject] = createSignal<Project>()
   const [views, setViews] = createSignal<SavedView[]>([])
   const [currentView, setCurrentView] = createSignal<SavedView>()
@@ -156,6 +160,14 @@ export function WorkspacePage() {
   let loadingMoreKey: string | undefined
   let lastTrigger: HTMLElement | undefined
   let activeItemId = ""
+  let eventSource: EventSource | undefined
+  let sseOpened = false
+  let sseRefreshTimer: number | undefined
+  let sseRefreshMembers = false
+
+  const currentUserId = () => auth.user()?.id
+  const currentRole = () => members().find(member => member.userId === currentUserId())?.role ?? "Viewer"
+  const canWrite = () => currentRole() === "Owner" || currentRole() === "Editor"
 
   const dirty = createMemo(() => {
     const draft = config(), saved = savedConfig()
@@ -171,7 +183,14 @@ export function WorkspacePage() {
     return !!cfg && (!!cfg.search?.trim() || !!cfg.filter)
   }
 
-  onSettled(() => { void refreshProjects() })
+  onSettled(() => {
+    void refreshProjects()
+    return () => {
+      if (sseRefreshTimer) clearTimeout(sseRefreshTimer)
+      eventSource?.close()
+      eventSource = undefined
+    }
+  })
 
   createEffect(() => `${params.projectId ?? ""}|${params.viewId ?? ""}`, key => {
     void loadRoute(key)
@@ -216,6 +235,95 @@ export function WorkspacePage() {
     catch (e) { setError(errorMessage(e)) }
   }
 
+  function closeEvents() {
+    if (sseRefreshTimer) { clearTimeout(sseRefreshTimer); sseRefreshTimer = undefined }
+    eventSource?.close()
+    eventSource = undefined
+    sseOpened = false
+    setLiveState("")
+  }
+
+  async function refreshMembers() {
+    const p = project()
+    if (!p) return
+    try {
+      const list = await api.listMembers(p.id)
+      setMembers(list)
+      if (currentUserId() && !list.some(member => member.userId === currentUserId())) {
+        closeEvents()
+        setError("当前账户已被移出项目，访问已关闭。")
+        setGroups([])
+        navigate("/", { replace: true })
+        await refreshProjects()
+      }
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) {
+        closeEvents()
+        setError("当前账户已无权访问项目。")
+        setGroups([])
+        navigate("/", { replace: true })
+        await refreshProjects()
+      } else setError(errorMessage(e))
+    }
+  }
+
+  function scheduleLiveRefresh(projectId: string, includeMembers = false) {
+    if (String(params.projectId ?? "") !== projectId) return
+    if (includeMembers) sseRefreshMembers = true
+    if (sseRefreshTimer) clearTimeout(sseRefreshTimer)
+    sseRefreshTimer = window.setTimeout(() => {
+      sseRefreshTimer = undefined
+      void liveRefresh(projectId)
+    }, 60)
+  }
+
+  async function liveRefresh(projectId: string) {
+    if (String(params.projectId ?? "") !== projectId) return
+    const p = project(), v = currentView(), cfg = config()
+    if (!p || !v || !cfg) return
+    if (sseRefreshMembers) {
+      sseRefreshMembers = false
+      await refreshMembers()
+      if (String(params.projectId ?? "") !== projectId) return
+      const refreshedProject = project()
+      if (!refreshedProject) return
+    }
+    if (v.issues.length === 0) await runBaseQuery(p.id, v.id, cfg, cfg.layout)
+    const open = drawerItem()
+    if (open) {
+      try {
+        const latest = await api.getItem(p.id, open.id)
+        setDrawerItem(old => old?.id === latest.id ? latest : old)
+      } catch { /* item may no longer be visible/accessible */ }
+    }
+  }
+
+  function openEvents(projectId: string) {
+    closeEvents()
+    if (typeof EventSource === "undefined") return
+    const source = new EventSource(`/api/projects/${projectId}/events`)
+    eventSource = source
+    source.addEventListener("item.changed", () => scheduleLiveRefresh(projectId))
+    source.addEventListener("project.changed", () => scheduleLiveRefresh(projectId))
+    source.addEventListener("member.changed", () => scheduleLiveRefresh(projectId, true))
+    source.addEventListener("access.revoked", () => {
+      closeEvents()
+      setError("当前账户已被移出项目，访问已关闭。")
+      setGroups([])
+      navigate("/", { replace: true })
+      void refreshProjects()
+    })
+    source.onopen = () => {
+      const reconnected = sseOpened
+      sseOpened = true
+      setLiveState("")
+      if (reconnected) void liveRefresh(projectId)
+    }
+    source.onerror = () => {
+      if (eventSource === source) setLiveState("实时连接中断，正在重连，重连后将同步最新数据…")
+    }
+  }
+
   function restoreFocus() {
     const target = lastTrigger
     lastTrigger = undefined
@@ -230,20 +338,24 @@ export function WorkspacePage() {
     queryAbort?.abort(); queryAbort = undefined
     loadingMoreKey = undefined
     drawerSeq++
+    closeEvents()
     setGroups([]); setLoading(true); setError(""); setQueryError("")
     setSettingsOpen(false); setViewSettingsOpen(false)
     try {
-      const [proj, view, list] = await Promise.all([
-        api.getProject(projectId), api.getView(projectId, viewId), api.listViews(projectId)
+      const [proj, view, list, memberList] = await Promise.all([
+        api.getProject(projectId), api.getView(projectId, viewId),
+        api.listViews(projectId), api.listMembers(projectId)
       ])
       if (token !== routeSeq) return
       setProject(proj)
       setProjects(old => old.map(p => p.id === proj.id ? proj : p))
       setViews(list)
+      setMembers(memberList)
       setCurrentView(view)
       const saved = normalizeConfig(view.config, proj)
       setSavedConfig(cloneConfig(saved))
       setConfig(cloneConfig(saved))
+      openEvents(projectId)
       if (view.issues.length > 0) {
         setLoading(false)
         return
@@ -531,6 +643,9 @@ export function WorkspacePage() {
             <h1>{project()!.name}</h1>
             <small>{project()!.description || "暂无描述"}{project()!.archivedAt ? " · 已归档" : ""}</small>
           </div>
+          <Show when={liveState()}>
+            <small class="live-status" role="status">{liveState()}</small>
+          </Show>
         </header>
         <Toolbar project={project()!} views={views()} currentView={currentView()!}
           config={config()!} dirty={dirty()} loading={loading()} shareUrl={shareUrl()}
@@ -553,13 +668,14 @@ export function WorkspacePage() {
             <p class="banner-error" role="alert">{queryError()}</p>
           </Show>
           <Show when={config()!.layout === "table"} fallback={
-            <BoardView project={project()!} config={config()!} groups={groups()} loading={loading()}
+            <BoardView project={project()!} config={config()!} members={members()}
+              groups={groups()} loading={loading()}
               onOpenDetail={openDetail} onMove={(id, field, choice, after, before) =>
                 void moveItem(id, field, choice, after, before)}
               onLoadMore={choice => void loadMore(choice)}
               onReset={resetDraft} hasActiveFilter={hasActiveFilter} />
           }>
-            <TableView project={project()!} config={config()!} items={tableItems()}
+            <TableView project={project()!} config={config()!} members={members()} items={tableItems()}
               total={groups().reduce((sum, group) => sum + group.total, 0)}
               hasMore={groups().some(group => !!group.next)}
               loading={loading()} onItemChanged={itemChanged}
@@ -571,13 +687,16 @@ export function WorkspacePage() {
         </Show>
 
         <Show when={drawerItem() && project()}>
-          <DetailDrawer item={drawerItem()!} project={project()!}
+          <DetailDrawer item={drawerItem()!} project={project()!} members={members()}
+            canWrite={canWrite()}
             onClose={closeDetail} onItemChange={itemChanged} onError={setError} />
         </Show>
         <Show when={settingsOpen() && project() && config()}>
-          <SettingsDialog project={project()!} config={config()!}
+          <SettingsDialog project={project()!} config={config()!} members={members()}
+            currentRole={currentRole()}
             onProjectChange={updated => void projectChanged(updated)}
             onConfigChange={next => updateDraft(next, false)}
+            onMembersChanged={refreshMembers}
             onClose={() => { setSettingsOpen(false); void afterRepairRefresh() }}
             onError={setError} />
         </Show>

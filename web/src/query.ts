@@ -9,11 +9,21 @@ export function fieldValue(item: { values: { fieldId: string; value: unknown }[]
   return item.values.find(v => v.fieldId === fieldId)?.value
 }
 
-export function displayFieldValue(field: { type: string; choices: { id: string; name: string }[] }, value: unknown): string {
-  if (value === undefined || value === null || value === "") return "未设置"
+export function displayFieldValue(
+  field: { type: string; choices: { id: string; name: string }[] },
+  value: unknown,
+  members: { userId: string; username: string; displayName: string }[] = []
+): string {
+  if (value === undefined || value === null || value === "" ||
+    (Array.isArray(value) && value.length === 0)) return "未设置"
   if (field.type === "SingleSelect") return field.choices.find(c => c.id === value)?.name ?? String(value)
   if (field.type === "MultiSelect" && Array.isArray(value))
     return value.map(id => field.choices.find(c => c.id === id)?.name ?? id).join("、")
+  if (field.type === "User" && Array.isArray(value))
+    return value.map(id => {
+      const member = members.find(m => m.userId === id)
+      return member?.displayName ?? member?.username ?? String(id)
+    }).join("、")
   if (field.type === "Boolean") return value === true ? "是" : "否"
   return String(value)
 }

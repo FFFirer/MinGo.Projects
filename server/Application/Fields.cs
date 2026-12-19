@@ -36,7 +36,7 @@ public partial class Workspace
         }
     }
 
-    static void Default(Field f, JsonElement value)
+    static void Default(Field f, JsonElement value, ISet<Guid>? members = null)
     {
         if (value.ValueKind == JsonValueKind.Undefined) return;
         if (value.ValueKind == JsonValueKind.Null)
@@ -46,11 +46,11 @@ public partial class Workspace
             return;
         }
         var sample = new WorkItem { Title = "" };
-        SetValue(sample, f, value);
+        SetValue(sample, f, value, members);
         f.DefaultJson = JsonSerializer.Serialize(ValueOf(sample.Values.Single()));
     }
 
-    public Task<FieldDto> AddField(Guid projectId, NewField input) => Write(projectId, p =>
+    public Task<FieldDto> AddField(Guid projectId, NewField input) => Write(projectId, async p =>
     {
         var key = Name(input.Key);
         if (p.Fields.Any(f => StringComparer.OrdinalIgnoreCase.Equals(f.Key, key)))
@@ -58,15 +58,16 @@ public partial class Workspace
         if (input.Type is not ("SingleSelect" or "MultiSelect" or "Text" or "Number" or "Boolean" or "Date" or "URL" or "User"))
             throw new Fault("invalid_type");
         var f = new Field { ProjectId = p.Id, Key = key, Type = input.Type, Name = Name(input.Name),
-            Position = p.Fields.Count, Disabled = input.Type == "User" };
+            Position = p.Fields.Count, Disabled = false };
         if (f.Type is "SingleSelect" or "MultiSelect") AddChoices(f, input.Choices ?? []);
         else if (input.Choices != null) throw new Fault("unexpected_choices");
-        Default(f, input.DefaultValue);
+        if (f.Type == "User") Default(f, input.DefaultValue, await MemberIds(p.Id));
+        else Default(f, input.DefaultValue);
         db.Fields.Add(f);
-        return Task.FromResult(Map(f));
-    });
+        return Map(f);
+    }, requiredRole: "Owner");
 
-    public Task<FieldDto> EditField(Guid projectId, Guid id, FieldPatch patch) => Write(projectId, p =>
+    public Task<FieldDto> EditField(Guid projectId, Guid id, FieldPatch patch) => Write(projectId, async p =>
     {
         var f = FieldById(p, id);
         if (patch.Name != null) f.Name = Name(patch.Name);
@@ -74,12 +75,12 @@ public partial class Workspace
         if (patch.Disabled is bool disabled)
         {
             if (disabled && f.Key == "status") throw new Fault("status_required");
-            if (!disabled && f.Type == "User") throw new Fault("members_pending");
             f.Disabled = disabled;
         }
-        Default(f, patch.DefaultValue);
-        return Task.FromResult(Map(f));
-    });
+        if (f.Type == "User") Default(f, patch.DefaultValue, await MemberIds(p.Id));
+        else Default(f, patch.DefaultValue);
+        return Map(f);
+    }, requiredRole: "Owner");
 
     public Task<FieldDto> EditChoice(Guid projectId, Guid id, Guid? choiceId, ChoicePatch patch) =>
         Write(projectId, p =>
@@ -99,7 +100,7 @@ public partial class Workspace
             if (patch.Position is int position) c.Position = position;
             if (patch.Color != null) c.Color = patch.Color;
             return Task.FromResult(Map(f));
-        });
+        }, requiredRole: "Owner");
 
     IQueryable<WorkItem> Affected(Guid projectId, Guid id, Guid choiceId) =>
         Items(projectId).Where(i => i.Values.Any(v => v.FieldId == id &&
@@ -148,17 +149,44 @@ public partial class Workspace
             f.Choices.Remove(old);
             db.Remove(old);
             return Map(f);
-        });
+        }, requiredRole: "Owner");
 
-    static object ValueOf(FieldValue v) => (object?)v.ChoiceId ?? v.Text ?? (object?)v.Numeric ??
+    static object ValueOf(FieldValue v) =>
+        v.Users.Count > 0 ? v.Users.Select(u => u.UserId).ToArray()
+        : (object?)v.ChoiceId ?? v.Text ?? (object?)v.Numeric ??
         (object?)v.Date ?? (object?)v.Flag ?? v.Selections.Select(s => s.ChoiceId).ToArray();
 
     static Guid ReadOption(Field field, JsonElement raw) =>
         raw.ValueKind == JsonValueKind.String && raw.TryGetGuid(out var id)
             ? Option(field, id).Id : throw new Fault("invalid_option");
 
-    static void SetValue(WorkItem item, Field f, JsonElement raw)
+    static Guid ReadUser(JsonElement raw) =>
+        raw.ValueKind == JsonValueKind.String && raw.TryGetGuid(out var id)
+            ? id : throw new Fault("invalid_value");
+
+    static void SetValue(WorkItem item, Field f, JsonElement raw, ISet<Guid>? members = null)
     {
+        if (f.Type == "User")
+        {
+            if (raw.ValueKind != JsonValueKind.Array) throw new Fault("invalid_value");
+            var userIds = raw.EnumerateArray().Select(ReadUser).ToHashSet();
+            if (members != null && userIds.Any(id => !members.Contains(id))) throw new Fault("invalid_member");
+            if (userIds.Count == 0)
+            {
+                item.Values.RemoveAll(x => x.FieldId == f.Id);
+                return;
+            }
+            var userValue = item.Values.SingleOrDefault(x => x.FieldId == f.Id);
+            if (userValue == null)
+            {
+                userValue = new FieldValue { WorkItemId = item.Id, FieldId = f.Id };
+                item.Values.Add(userValue);
+            }
+            userValue.Users.RemoveAll(u => !userIds.Contains(u.UserId));
+            foreach (var id in userIds.Except(userValue.Users.Select(u => u.UserId)).ToArray())
+                userValue.Users.Add(new SelectedUser { WorkItemId = item.Id, FieldId = f.Id, UserId = id });
+            return;
+        }
         var v = item.Values.SingleOrDefault(x => x.FieldId == f.Id);
         if (v == null)
         {

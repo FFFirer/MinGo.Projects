@@ -1,0 +1,39 @@
+services:
+  migrate:
+    build: .
+    image: mingo-projects:${MINGO_VERSION:-local}
+    command: ["dotnet", "Projects.dll", "--migrate"]
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      DOTNET_ENVIRONMENT: Production
+      ConnectionStrings__Projects: Data Source=/data/projects.db
+    volumes:
+      - mingo-data:/data
+    restart: "no"
+
+  app:
+    build: .
+    image: mingo-projects:${MINGO_VERSION:-local}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      DOTNET_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__Projects: Data Source=/data/projects.db
+      Auth__KeysPath: /data/keys
+    ports:
+      - "8080:8080"
+    volumes:
+      - mingo-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  mingo-data:

@@ -1,9 +1,10 @@
 import { createSignal, Show } from "solid-js"
-import { Archive, ArchiveRestore, Plus, Save, Trash2, X, createElement } from "lucide"
-import { api, errorMessage, type Choice, type Field, type Project, type ViewConfig } from "./api"
+import { Archive, ArchiveRestore, Plus, Save, Trash2, UserPlus, X, createElement } from "lucide"
+import { api, errorMessage, type Choice, type Field, type Member, type Project, type ViewConfig } from "./api"
 import { FIELD_TYPES } from "./query"
 
-const TYPES = ["SingleSelect", "MultiSelect", "Text", "Number", "Boolean", "Date", "URL"]
+const TYPES = ["SingleSelect", "MultiSelect", "Text", "Number", "Boolean", "Date", "URL", "User"]
+const ROLES = ["Owner", "Editor", "Viewer"]
 
 function ChoiceItem(props: {
   projectId: string
@@ -109,13 +110,18 @@ function FieldCard(props: {
 export function SettingsDialog(props: {
   project: Project
   config: ViewConfig
+  members: Member[]
+  currentRole: string
   onProjectChange: (project: Project) => void
   onConfigChange: (config: ViewConfig) => void
+  onMembersChanged: () => Promise<void>
   onClose: () => void
   onError: (message: string) => void
 }) {
   const [name, setName] = createSignal(() => props.project.name)
   const [description, setDescription] = createSignal(() => props.project.description)
+  const [memberUsername, setMemberUsername] = createSignal("")
+  const [memberRole, setMemberRole] = createSignal("Editor")
   const [fieldName, setFieldName] = createSignal("")
   const [fieldType, setFieldType] = createSignal("Text")
   const [choicesText, setChoicesText] = createSignal("")
@@ -152,6 +158,30 @@ export function SettingsDialog(props: {
     let index = 2
     while (existing.has(key)) key = `${base}_${index++}`
     return key
+  }
+
+  async function addMember() {
+    const username = memberUsername().trim()
+    if (!username) return
+    try {
+      await api.addMember(props.project.id, { username, role: memberRole() })
+      setMemberUsername("")
+      await props.onMembersChanged()
+    } catch (e) { props.onError(errorMessage(e)) }
+  }
+
+  async function changeMemberRole(userId: string, role: string) {
+    try {
+      await api.updateMember(props.project.id, userId, role)
+      await props.onMembersChanged()
+    } catch (e) { props.onError(errorMessage(e)) }
+  }
+
+  async function removeMember(userId: string) {
+    try {
+      await api.deleteMember(props.project.id, userId)
+      await props.onMembersChanged()
+    } catch (e) { props.onError(errorMessage(e)) }
   }
 
   async function addField() {
@@ -205,6 +235,36 @@ export function SettingsDialog(props: {
               {props.project.archivedAt ? "恢复项目" : "归档项目"}
             </button>
           </div>
+        </section>
+
+        <section class="settings-section" aria-label="项目成员">
+          <h3>项目成员</h3>
+          <Show when={props.currentRole === "Owner"} fallback={<p class="hint">仅项目 Owner 可以变更成员与角色。</p>}>
+            <div class="member-list">
+              {props.members.map(member => <div class="member-row" data-member-id={member.userId}>
+                <span class="grow">{member.displayName} <small>@{member.username}</small></span>
+                <select aria-label={`成员角色 ${member.username}`} value={member.role}
+                  onChange={e => void changeMemberRole(member.userId, e.currentTarget.value)}>
+                  {ROLES.map(role => <option value={role}>{role}</option>)}
+                </select>
+                <button type="button" class="icon-btn" aria-label={`移除成员 ${member.username}`}
+                  title="移除成员" onClick={() => void removeMember(member.userId)}>
+                  {createElement(Trash2)}
+                </button>
+              </div>)}
+            </div>
+            <div class="row-actions">
+              <input class="grow" aria-label="成员用户名" placeholder="已有用户的用户名"
+                value={memberUsername()} onInput={e => setMemberUsername(e.currentTarget.value)} />
+              <select aria-label="成员角色" value={memberRole()}
+                onChange={e => setMemberRole(e.currentTarget.value)}>
+                {ROLES.map(role => <option value={role}>{role}</option>)}
+              </select>
+              <button type="button" class="btn" onClick={() => void addMember()}>
+                {createElement(UserPlus)}添加成员
+              </button>
+            </div>
+          </Show>
         </section>
 
         <section class="settings-section">

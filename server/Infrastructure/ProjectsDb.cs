@@ -9,6 +9,10 @@ public class ProjectsDb(DbContextOptions<ProjectsDb> options) : DbContext(option
     public DbSet<WorkItem> Items => Set<WorkItem>();
     public DbSet<Field> Fields => Set<Field>();
     public DbSet<ProjectView> Views => Set<ProjectView>();
+    public DbSet<AppUser> Users => Set<AppUser>();
+    public DbSet<ProjectMember> ProjectMembers => Set<ProjectMember>();
+    public DbSet<Comment> Comments => Set<Comment>();
+    public DbSet<Activity> Activities => Set<Activity>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -29,6 +33,31 @@ public class ProjectsDb(DbContextOptions<ProjectsDb> options) : DbContext(option
         model.Entity<ProjectView>().HasIndex(v => new { v.ProjectId, v.Name }).IsUnique();
         model.Entity<ProjectView>().HasOne<Project>().WithMany()
             .HasForeignKey(v => v.ProjectId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<SelectedUser>().HasKey(s => new { s.WorkItemId, s.FieldId, s.UserId });
+        model.Entity<SelectedUser>().HasOne<FieldValue>().WithMany(v => v.Users)
+            .HasForeignKey(s => new { s.WorkItemId, s.FieldId }).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<SelectedUser>().HasOne<AppUser>().WithMany()
+            .HasForeignKey(s => s.UserId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<AppUser>().HasIndex(u => u.NormalizedUsername).IsUnique();
+        model.Entity<ProjectMember>().HasKey(m => new { m.ProjectId, m.UserId });
+        model.Entity<ProjectMember>().HasOne<Project>().WithMany()
+            .HasForeignKey(m => m.ProjectId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<ProjectMember>().HasOne<AppUser>().WithMany()
+            .HasForeignKey(m => m.UserId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<ProjectMember>().HasIndex(m => m.UserId);
+        model.Entity<Comment>().HasOne<WorkItem>().WithMany()
+            .HasForeignKey(c => c.WorkItemId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<Comment>().HasOne<AppUser>().WithMany()
+            .HasForeignKey(c => c.AuthorId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<Comment>().HasIndex(c => new { c.WorkItemId, c.CreatedAt });
+        model.Entity<Activity>().HasOne<WorkItem>().WithMany()
+            .HasForeignKey(a => a.WorkItemId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<Activity>().HasOne<AppUser>().WithMany()
+            .HasForeignKey(a => a.ActorId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<Activity>().HasIndex(a => new { a.WorkItemId, a.CreatedAt });
+        model.Entity<WorkItem>().HasOne<WorkItem>().WithMany()
+            .HasForeignKey(i => i.ParentId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<WorkItem>().HasIndex(i => i.ParentId);
         model.Entity<FieldValue>().HasOne<Choice>().WithMany()
             .HasForeignKey(x => new { x.FieldId, x.ChoiceId })
             .HasPrincipalKey(x => new { x.FieldId, x.Id }).OnDelete(DeleteBehavior.Restrict);

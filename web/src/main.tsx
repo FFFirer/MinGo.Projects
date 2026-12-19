@@ -2,6 +2,7 @@ import { render } from "@solidjs/web"
 import { createRouter } from "@solidjs/router"
 import "./style.css"
 import { HomePage, NotFoundPage, ProjectRedirectPage, WorkspacePage } from "./App"
+import { AuthGate } from "./Auth"
 
 const Router = createRouter({
   routes: [
@@ -12,4 +13,4 @@ const Router = createRouter({
   ]
 })
 
-render(() => <Router />, document.getElementById("root")!)
+render(() => <Router>{props => <AuthGate>{props.children}</AuthGate>}</Router>, document.getElementById("root")!)

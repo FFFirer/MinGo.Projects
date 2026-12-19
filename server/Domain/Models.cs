@@ -39,6 +39,7 @@ public class WorkItem
     public string Body { get; set; } = "";
     public int Number { get; init; }
     public string Rank { get; set; } = "";
+    public Guid? ParentId { get; set; }
     public bool IsArchived { get; set; }
     public long Version { get; set; } = 1;
     public DateTime CreatedAt { get; init; } = DateTime.UtcNow;
@@ -55,6 +56,7 @@ public class FieldValue
     public DateOnly? Date { get; set; }
     public bool? Flag { get; set; }
     public List<SelectedChoice> Selections { get; } = [];
+    public List<SelectedUser> Users { get; } = [];
 }
 
 public class SelectedChoice
@@ -62,6 +64,57 @@ public class SelectedChoice
     public Guid WorkItemId { get; init; }
     public Guid FieldId { get; init; }
     public Guid ChoiceId { get; init; }
+}
+
+public class SelectedUser
+{
+    public Guid WorkItemId { get; init; }
+    public Guid FieldId { get; init; }
+    public Guid UserId { get; init; }
+}
+
+public class AppUser
+{
+    public Guid Id { get; init; } = Guid.NewGuid();
+    public required string Username { get; init; }
+    public string NormalizedUsername { get; init; } = "";
+    public required string DisplayName { get; set; }
+    public string PasswordHash { get; set; } = "";
+    public string PasswordSalt { get; set; } = "";
+    public DateTime CreatedAt { get; init; } = DateTime.UtcNow;
+}
+
+public class ProjectMember
+{
+    public Guid ProjectId { get; init; }
+    public Guid UserId { get; init; }
+    public string Role { get; set; } = "Viewer";
+    public DateTime CreatedAt { get; init; } = DateTime.UtcNow;
+}
+
+public class Comment
+{
+    public Guid Id { get; init; } = Guid.NewGuid();
+    public Guid ProjectId { get; init; }
+    public Guid WorkItemId { get; init; }
+    public Guid AuthorId { get; init; }
+    public required string Body { get; set; }
+    public DateTime CreatedAt { get; init; } = DateTime.UtcNow;
+}
+
+public class Activity
+{
+    public Guid Id { get; init; } = Guid.NewGuid();
+    public Guid ProjectId { get; init; }
+    public Guid WorkItemId { get; init; }
+    public Guid ActorId { get; init; }
+    public required string Type { get; init; }
+    public string? Field { get; init; }
+    public Guid? FieldId { get; init; }
+    public string? OldValueJson { get; init; }
+    public string? NewValueJson { get; init; }
+    public string? Summary { get; init; }
+    public DateTime CreatedAt { get; init; } = DateTime.UtcNow;
 }
 
 public class ProjectView

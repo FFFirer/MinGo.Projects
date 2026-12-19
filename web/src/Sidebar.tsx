@@ -1,12 +1,14 @@
 import { createSignal, Show } from "solid-js"
-import { Layers, Menu, Plus, X, createElement } from "lucide"
+import { Layers, LogOut, Menu, Plus, X, createElement } from "lucide"
 import { api, errorMessage, type Project } from "./api"
+import { useAuth } from "./Auth"
 
 export function Sidebar(props: {
   projects: Project[]
   currentId?: string
   onCreated: (project: Project) => void
 }) {
+  const auth = useAuth()
   const [open, setOpen] = createSignal(false)
   const [name, setName] = createSignal("")
   const [statuses, setStatuses] = createSignal("")
@@ -51,6 +53,11 @@ export function Sidebar(props: {
           onClick={() => setOpen(false)}>{p.name}</a>)}
         <Show when={props.projects.length === 0}><p class="hint">还没有项目，先新建一个。</p></Show>
       </nav>
+      <div class="user-bar">
+        <span aria-label="当前用户">{auth.user()?.displayName ?? auth.user()?.username}</span>
+        <button type="button" class="icon-btn" aria-label="退出登录" title="退出登录"
+          onClick={() => void auth.logout()}>{createElement(LogOut)}</button>
+      </div>
       <form class="new-project-form" onSubmit={e => void createProject(e)}>
         <input aria-label="新建项目名称" placeholder="新建项目" maxlength="200" value={name()}
           onInput={e => setName(e.currentTarget.value)} />

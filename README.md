@@ -5,9 +5,10 @@
 - [产品设计和 12 组需求](docs/design/product.md)
 - [分阶段路线图与验收条件](docs/plan/roadmap.md)
 - [OpenSpec 提案索引](docs/plan/proposals.md)
-- [P1 验证与需求覆盖记录](docs/quality/p1-verification.md) · [P2 验证与需求覆盖记录](docs/quality/p2-verification.md)
+- [P1 验证记录](docs/quality/p1-verification.md) · [P2 验证记录](docs/quality/p2-verification.md) · [P3 验证记录](docs/quality/p3-verification.md)
 - P1 使用说明：[项目生命周期](docs/guides/project-lifecycle.md) · [工作项生命周期](docs/guides/work-item-lifecycle.md) · [字段定义](docs/guides/field-definitions.md) · [类型化字段读写](docs/guides/typed-field-values.md) · [统一查询](docs/guides/project-query.md) · [MCP 工具契约](docs/guides/mcp-contract.md)
 - P2 使用说明：[视图与导航](docs/guides/saved-views.md) · [表格与详情](docs/guides/table-editing.md) · [查询工具栏](docs/guides/query-toolbar.md) · [看板移动](docs/guides/board-moves.md) · [体验回归](docs/guides/experience-regression.md)
+- P3 使用说明：[身份与授权](docs/guides/project-access.md) · [协作记录](docs/guides/collaboration-history.md) · [多端一致性](docs/guides/live-updates.md) · [自托管发布](docs/guides/self-hosting.md)
 - [原始设计对话](https://chatgpt.com/share/6b25568c-997c-83ee-9e17-096d838fb68f)
 
 ## 运行本地原型
@@ -24,19 +25,28 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-打开 Vite 输出的本地地址。开发环境自动迁移 server/projects.db。当前未接入认证与公开 MCP 传输，写入已要求 `If-Match` 并返回 412/428 冲突保护；仅在本机使用，不要暴露到公网。
+打开 Vite 输出的本地地址。开发环境自动迁移 server/projects.db。首次打开会进入“初始化首位管理员”页面，创建首位 Owner 后存量项目自动归属该账户；之后登录即可使用。受保护 API 需要登录会话，写入仍需 `If-Match` 并返回 412/428 冲突保护，412 会附带当前工作项快照供冲突面板比较。公开 MCP 传输仍未开放。
 
-新建项目时展开“自定义状态”，填入“选题，撰写，校对，上线”。表格默认入口支持快速添加、行内编辑、项目/字段/列配置与右侧详情抽屉；看板可按任意单选字段分列并通过拖动或键盘菜单移动；工具栏支持筛选、排序、保存视图、重置与分享链接。刷新后项目、工作项与已保存视图保留。
+新建项目时展开“自定义状态”，填入“选题，撰写，校对，上线”。表格默认入口支持快速添加、行内编辑、项目/字段/列/成员配置与右侧详情抽屉（含评论与活动时间线）；看板可按任意单选字段分列并通过拖动或键盘菜单移动；工具栏支持筛选、排序、保存视图、重置与分享链接。其他成员提交后可经 SSE 看到刷新提示；权限被移除时会话与项目访问关闭。
+
+## 自托管
+
+```powershell
+docker compose up -d --build
+```
+
+同源页面与 API 默认位于 `http://localhost:8080`，`/health` 检查数据库与迁移状态。升级由 `migrate` 服务先执行迁移，失败不会启动应用；数据与数据保护密钥保存在 `mingo-data` 卷。备份恢复与版本回退步骤见 [自托管发布使用说明](docs/guides/self-hosting.md)。
 
 ## 验证
 
 ```powershell
 dotnet run --project tests/P1
 dotnet run --project tests/P2
+dotnet run --project tests/P3
 pnpm --dir web build
 node tests/e2e/run.mjs
 ./tests/smoke.ps1
 openspec validate --changes --strict
 ```
 
-`tests/P1` 使用临时 SQLite 库覆盖 P1 的迁移升级与恢复、生命周期、并发版本、字段与选项回滚、类型化值、统一查询与游标分页以及 MCP 进程内契约；`tests/P2` 覆盖视图迁移与保护、配置修复、看板移动与 Rank/冲突原子性。`tests/e2e/run.mjs` 使用临时库启动真实 API 与生产前端，按可访问名称执行双项目、表格/看板一致性、窄屏与键盘等体验回归。结果分别记录在 [P1 验证记录](docs/quality/p1-verification.md) 与 [P2 验证记录](docs/quality/p2-verification.md)。`tests/smoke.ps1` 使用独立进程验证初始迁移、默认状态、更新回读和项目隔离；前端构建包含 TypeScript 检查。
+`tests/P1` 覆盖数据核心、迁移升级与恢复、生命周期、并发版本、字段与选项回滚、类型化值、统一查询/游标分页及 MCP 进程内契约；`tests/P2` 覆盖视图迁移与保护、配置修复、看板移动与 Rank/冲突原子性；`tests/P3` 覆盖首位 Owner 初始化与登录注销、角色矩阵与最后 Owner 并发保护、User 字段、评论/父子/活动事务、SSE 授权与移除、412 当前快照、备份恢复/密钥持久化/健康检查/迁移门禁。`tests/e2e/run.mjs` 使用临时库启动真实 API 与生产前端，按可访问名称覆盖 P2/P3 浏览器流程（登录页、评论、冲突面板、实时同步、离线草稿等）。结果分别记录在 [P1](docs/quality/p1-verification.md)、[P2](docs/quality/p2-verification.md)、[P3](docs/quality/p3-verification.md) 验证记录。`tests/smoke.ps1` 使用独立进程验证初始化、默认状态、更新回读和项目隔离；前端构建包含 TypeScript 检查。CI 流水线定义在 `.github/workflows/ci.yml`。

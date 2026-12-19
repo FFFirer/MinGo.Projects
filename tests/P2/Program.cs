@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -49,7 +50,9 @@ try
         "--ConnectionStrings:Projects", cs, "--Logging:LogLevel:Default", "Critical"]))
     {
         await first.StartAsync();
-        using var http = new HttpClient { BaseAddress = new Uri(first.Urls.Single() + "/api/projects/") };
+        var root = first.Urls.Single();
+        using var http = Client(root);
+        await Setup(http, root);
         var legacyViews = await Json(http.GetAsync($"{legacy}/views"));
         Check(legacyViews.AsArray().Count == 2 &&
             legacyViews.AsArray().Any(v => v!["config"]!["layout"]!.ToString() == "table") &&
@@ -60,7 +63,9 @@ try
         "--ConnectionStrings:Projects", cs, "--Logging:LogLevel:Default", "Critical"]))
     {
         await second.StartAsync();
-        using var http = new HttpClient { BaseAddress = new Uri(second.Urls.Single() + "/api/projects/") };
+        var root = second.Urls.Single();
+        using var http = Client(root);
+        await Login(http, root);
         var legacyViews = await Json(http.GetAsync($"{legacy}/views"));
         Check(legacyViews.AsArray().Count == 2, "repeat startup idempotent");
         await second.StopAsync();
@@ -71,7 +76,9 @@ try
     await using var app = ProjectsHost.Build(["--environment", "Development", "--urls", "http://127.0.0.1:0",
         "--ConnectionStrings:Projects", freshCs, "--Logging:LogLevel:Default", "Critical"]);
     await app.StartAsync();
-    using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single() + "/api/projects/") };
+    var freshRoot = app.Urls.Single();
+    using var client = Client(freshRoot);
+    await Setup(client, freshRoot);
     async Task<JsonNode> Api(string method, string path, object? body = null, int status = 200, int? version = null)
     {
         using var request = new HttpRequestMessage(new HttpMethod(method), path);
@@ -323,6 +330,22 @@ try
 finally
 {
     folder.Delete(true);
+}
+
+static HttpClient Client(string root) =>
+    new(new HttpClientHandler { CookieContainer = new CookieContainer() }) { BaseAddress = new Uri(root + "/api/projects/") };
+
+static async Task Setup(HttpClient http, string root)
+{
+    using var response = await http.PostAsJsonAsync(root + "/api/auth/setup",
+        new { username = "owner", displayName = "Owner", password = "secret" });
+    Check(response.IsSuccessStatusCode, $"setup failed: {response.StatusCode} {await response.Content.ReadAsStringAsync()}");
+}
+
+static async Task Login(HttpClient http, string root)
+{
+    using var response = await http.PostAsJsonAsync(root + "/api/auth/login", new { username = "owner", password = "secret" });
+    Check(response.IsSuccessStatusCode, $"login failed: {response.StatusCode}");
 }
 
 static void Check(bool condition, string message)

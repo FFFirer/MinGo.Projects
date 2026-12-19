@@ -1,0 +1,49 @@
+# 身份与授权使用说明
+
+对应变更 [3A 身份与授权](../../openspec/changes/p3a-project-access/proposal.md)、需求 R08。除公开认证接口与健康检查外，所有 `/api/**` 请求都需要登录并具备对应项目的成员角色。
+
+## 初始化、登录与注销
+
+| 方法与路径 | 权限 | 说明 |
+| --- | --- | --- |
+| `GET /api/auth/status` | 公开 | 返回 `{ initialized, user }`；用于前端判断显示初始化页还是登录页。 |
+| `POST /api/auth/setup` | 仅未初始化 | `{ username, displayName, password }` 创建首位 Owner，并把当前所有未归属项目绑定为 Owner。只能成功一次，重复调用返回 409 `already_initialized`。 |
+| `POST /api/auth/login` | 公开 | `{ username, password }` 校验 PBKDF2-SHA256 密码并写入 HttpOnly、SameSite=Lax 的 `mingo_session` Cookie。 |
+| `POST /api/auth/logout` | 公开 | 清除会话 Cookie；注销后的受保护请求返回 401 `unauthorized`。 |
+| `GET /api/auth/me` | 已登录 | 返回当前用户 `{ id, username, displayName }`。 |
+| `POST /api/users` | 已登录 | 创建供其他成员登录的账户；用户名大小写不敏感唯一。不会自动授予项目访问权。 |
+
+- 首位访客不会被自动认领或自动成为 Owner；没有调用初始化接口时项目 API 一律 401。
+- 初始化不会在重启时重置账户或项目归属；数据保护密钥可通过 `Auth:KeysPath` 持久化，使已登录 Cookie 在重启后仍有效。
+- 非 `GET`/`HEAD` 请求若携带 `Origin` 头，必须与当前请求的 `Host` 同源，否则返回 403 `invalid_origin`。
+
+## 项目成员与角色
+
+| 方法与路径 | 所需角色 | 说明 |
+| --- | --- | --- |
+| `GET /api/projects` | 已登录 | 只返回当前用户为成员的项目；归档参数 `archived` 与原有行为一致。 |
+| `GET /api/projects/{id}/members` | Viewer+ | 列出成员与角色。 |
+| `POST /api/projects/{id}/members` | Owner | `{ username, role }` 添加已有账户；角色为 `Owner` / `Editor` / `Viewer`。 |
+| `PATCH /api/projects/{id}/members/{userId}` | Owner | `{ role }` 调整角色；降级最后一位 Owner 返回 409 `last_owner`。 |
+| `DELETE /api/projects/{id}/members/{userId}` | Owner | 移除成员；移除最后一位 Owner 返回 409 `last_owner`。 |
+
+角色矩阵（实际检查位于应用层统一写入事务与读取入口，HTTP 与 MCP 工具共用）：
+
+| 操作 | Viewer | Editor | Owner |
+| --- | --- | --- | --- |
+| 阅读项目、视图、工作项、查询、评论、活动 | ✓ | ✓ | ✓ |
+| 创建/修改/移动/归档工作项，维护视图、发表评论 | — | ✓ | ✓ |
+| 修改项目名称/描述/归档、字段与选项、成员管理 | — | — | ✓ |
+
+- 非成员访问项目或其任意子资源统一返回 404 `project_not_found`，不暴露项目是否存在，也不出现在项目列表中。
+- 角色权限不足返回 403 `forbidden`（不存在的项目/非成员仍返回 404）。
+- 新建项目时创建者自动成为该项目的 Owner。
+- 两个 Owner 并发降级/移除时通过 SQLite 写事务串行校验，最终至少保留一位 Owner。
+
+## User 字段（多人负责人）
+
+- 字段类型 `User` 已开放创建、启用和编辑（不再要求成员功能占位）。
+- `PUT /api/projects/{id}/items/{itemId}/fields/{fieldId}` 接受用户 ID 数组，例如 `{ "value": ["user-1", "user-2"] }`；重复 ID 去重，任一用户不是当前项目成员时整次返回 400 `invalid_member`，版本不变。
+- 默认值同样进行项目成员校验；`DELETE` 或 `{ "value": [] }` 清除该字段的负责人值。
+- 表格单元格使用项目成员复选框作为 User 编辑器，看板卡片和详情抽屉显示成员名称。
+- 前端登录页在未初始化时显示“初始化首位管理员”，初始化后显示登录表单；侧栏显示当前用户和“退出登录”按钮。

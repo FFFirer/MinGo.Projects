@@ -17,6 +17,89 @@ namespace MinGo.Projects.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
 
+            modelBuilder.Entity("MinGo.Projects.Domain.Activity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Field")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("FieldId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("NewValueJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("OldValueJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Summary")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("WorkItemId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorId");
+
+                    b.HasIndex("WorkItemId", "CreatedAt");
+
+                    b.ToTable("Activities");
+                });
+
+            modelBuilder.Entity("MinGo.Projects.Domain.AppUser", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("NormalizedUsername")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PasswordHash")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PasswordSalt")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Username")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NormalizedUsername")
+                        .IsUnique();
+
+                    b.ToTable("Users");
+                });
+
             modelBuilder.Entity("MinGo.Projects.Domain.Choice", b =>
                 {
                     b.Property<Guid>("Id")
@@ -39,6 +122,37 @@ namespace MinGo.Projects.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("Choice");
+                });
+
+            modelBuilder.Entity("MinGo.Projects.Domain.Comment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("AuthorId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("WorkItemId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AuthorId");
+
+                    b.HasIndex("WorkItemId", "CreatedAt");
+
+                    b.ToTable("Comments");
                 });
 
             modelBuilder.Entity("MinGo.Projects.Domain.Field", b =>
@@ -131,6 +245,28 @@ namespace MinGo.Projects.Migrations
                     b.ToTable("Projects");
                 });
 
+            modelBuilder.Entity("MinGo.Projects.Domain.ProjectMember", b =>
+                {
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("ProjectId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("ProjectMembers");
+                });
+
             modelBuilder.Entity("MinGo.Projects.Domain.ProjectView", b =>
                 {
                     b.Property<Guid>("Id")
@@ -183,6 +319,24 @@ namespace MinGo.Projects.Migrations
                     b.ToTable("SelectedChoice");
                 });
 
+            modelBuilder.Entity("MinGo.Projects.Domain.SelectedUser", b =>
+                {
+                    b.Property<Guid>("WorkItemId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("FieldId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("WorkItemId", "FieldId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("SelectedUser");
+                });
+
             modelBuilder.Entity("MinGo.Projects.Domain.WorkItem", b =>
                 {
                     b.Property<Guid>("Id")
@@ -202,6 +356,9 @@ namespace MinGo.Projects.Migrations
                     b.Property<int>("Number")
                         .HasColumnType("INTEGER");
 
+                    b.Property<Guid?>("ParentId")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid>("ProjectId")
                         .HasColumnType("TEXT");
 
@@ -219,6 +376,8 @@ namespace MinGo.Projects.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ParentId");
+
                     b.HasIndex("ProjectId", "Number")
                         .IsUnique();
 
@@ -227,11 +386,41 @@ namespace MinGo.Projects.Migrations
                     b.ToTable("Items");
                 });
 
+            modelBuilder.Entity("MinGo.Projects.Domain.Activity", b =>
+                {
+                    b.HasOne("MinGo.Projects.Domain.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("ActorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MinGo.Projects.Domain.WorkItem", null)
+                        .WithMany()
+                        .HasForeignKey("WorkItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("MinGo.Projects.Domain.Choice", b =>
                 {
                     b.HasOne("MinGo.Projects.Domain.Field", null)
                         .WithMany("Choices")
                         .HasForeignKey("FieldId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MinGo.Projects.Domain.Comment", b =>
+                {
+                    b.HasOne("MinGo.Projects.Domain.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("AuthorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MinGo.Projects.Domain.WorkItem", null)
+                        .WithMany()
+                        .HasForeignKey("WorkItemId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
@@ -266,6 +455,21 @@ namespace MinGo.Projects.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
+            modelBuilder.Entity("MinGo.Projects.Domain.ProjectMember", b =>
+                {
+                    b.HasOne("MinGo.Projects.Domain.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("MinGo.Projects.Domain.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("MinGo.Projects.Domain.ProjectView", b =>
                 {
                     b.HasOne("MinGo.Projects.Domain.Project", null)
@@ -291,8 +495,28 @@ namespace MinGo.Projects.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("MinGo.Projects.Domain.SelectedUser", b =>
+                {
+                    b.HasOne("MinGo.Projects.Domain.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MinGo.Projects.Domain.FieldValue", null)
+                        .WithMany("Users")
+                        .HasForeignKey("WorkItemId", "FieldId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("MinGo.Projects.Domain.WorkItem", b =>
                 {
+                    b.HasOne("MinGo.Projects.Domain.WorkItem", null)
+                        .WithMany()
+                        .HasForeignKey("ParentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("MinGo.Projects.Domain.Project", null)
                         .WithMany()
                         .HasForeignKey("ProjectId")
@@ -308,6 +532,8 @@ namespace MinGo.Projects.Migrations
             modelBuilder.Entity("MinGo.Projects.Domain.FieldValue", b =>
                 {
                     b.Navigation("Selections");
+
+                    b.Navigation("Users");
                 });
 
             modelBuilder.Entity("MinGo.Projects.Domain.Project", b =>

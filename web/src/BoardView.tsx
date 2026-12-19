@@ -1,11 +1,12 @@
 import { createSignal, Show } from "solid-js"
 import { ArrowDown, ArrowUp, Eye, GripVertical, createElement } from "lucide"
-import type { Item, Project, QueryGroup, ViewConfig } from "./api"
+import type { Item, Member, Project, QueryGroup, ViewConfig } from "./api"
 import { displayFieldValue } from "./query"
 
 export function BoardView(props: {
   project: Project
   config: ViewConfig
+  members: Member[]
   groups: QueryGroup[]
   loading: boolean
   onOpenDetail: (item: Item, trigger: HTMLElement) => void
@@ -79,7 +80,7 @@ export function BoardView(props: {
       .filter(id => id !== groupId)
       .map(id => props.project.fields.find(f => f.id === id))
       .filter((f): f is NonNullable<typeof f> => !!f && !f.disabled)
-      .map(field => ({ field, text: displayFieldValue(field, item.values.find(v => v.fieldId === field.id)?.value) }))
+      .map(field => ({ field, text: displayFieldValue(field, item.values.find(v => v.fieldId === field.id)?.value, props.members) }))
   }
 
   return <div class="board-view">

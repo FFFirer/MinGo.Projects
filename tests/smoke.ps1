@@ -12,14 +12,16 @@ $proc = Start-Process dotnet -WorkingDirectory $root -ArgumentList @(
 ) -WindowStyle Hidden -PassThru
 try {
     for ($i = 0; $i -lt 40; $i++) {
-        try { $null = Invoke-RestMethod $api; break }
+        try { $null = Invoke-RestMethod "$url/api/auth/status"; break }
         catch { Start-Sleep -Milliseconds 250 }
     }
+    $session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
     function Invoke-ProjectsRequest($uri, $body, $method = 'Post', $version = $null) {
         $headers = @{}
         if ($version) { $headers['If-Match'] = '"' + $version + '"' }
-        Invoke-RestMethod $uri -Method $method -Headers $headers -Body ($body | ConvertTo-Json) -ContentType 'application/json'
+        Invoke-RestMethod $uri -Method $method -Headers $headers -Body ($body | ConvertTo-Json) -ContentType 'application/json' -WebSession $session
     }
+    $null = Invoke-ProjectsRequest "$url/api/auth/setup" @{username='owner'; displayName='Owner'; password='secret'}
     $a = Invoke-ProjectsRequest $api @{name='A'; statuses=@('Draft','Published')}
     $b = Invoke-ProjectsRequest $api @{name='B'}
     $items = "$api/$($a.id)/items"
@@ -33,8 +35,8 @@ try {
         Invoke-ProjectsRequest $field @{choiceId=$b.fields[0].choices[0].id} Put $saved.version
         throw 'Foreign option accepted'
     } catch { if ($_.Exception.Response.StatusCode.value__ -ne 400) { throw } }
-    if ((Invoke-RestMethod "$api/$($b.id)/items").Count) { throw 'Project leak' }
-    if ((Invoke-RestMethod $items)[0].values[0].choiceId -ne $next) { throw 'Write failed' }
+    if ((Invoke-RestMethod "$api/$($b.id)/items" -WebSession $session).Count) { throw 'Project leak' }
+    if ((Invoke-RestMethod $items -WebSession $session)[0].values[0].choiceId -ne $next) { throw 'Write failed' }
     'PASS'
 } finally {
     if (!$proc.HasExited) { $proc.Kill(); $proc.WaitForExit() }

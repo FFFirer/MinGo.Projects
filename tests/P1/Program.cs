@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -6,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
+using MinGo.Projects.Application;
 using MinGo.Projects.Mcp;
 using MinGo.Projects.Infrastructure;
 
@@ -46,7 +48,11 @@ try
     await using var app = ProjectsHost.Build(["--environment","Development","--urls","http://127.0.0.1:0",
         "--ConnectionStrings:Projects",cs,"--Logging:LogLevel:Default","Critical"]);
     await app.StartAsync();
-    using var http = new HttpClient { BaseAddress = new Uri(app.Urls.Single() + "/api/projects/") };
+    var rootUrl = app.Urls.Single();
+    using var handler = new HttpClientHandler { CookieContainer = new CookieContainer() };
+    using var http = new HttpClient(handler) { BaseAddress = new Uri(rootUrl + "/api/projects/") };
+    var owner = await Setup(http, rootUrl);
+    var ownerId = Guid.Parse(owner["id"]!.ToString());
     async Task<JsonNode> Api(string method, string path, object? body = null, int status = 200, int? version = null)
     {
         using var request = new HttpRequestMessage(new HttpMethod(method), path);
@@ -64,6 +70,8 @@ try
     async Task<JsonNode> Tool(string name, object input)
     {
         using var scope = app.Services.CreateScope();
+        var current = scope.ServiceProvider.GetRequiredService<CurrentUser>();
+        current.UserId = ownerId; current.Username = "owner"; current.DisplayName = "Owner";
         var tools = scope.ServiceProvider.GetRequiredService<ToolContract>();
         return JsonNode.Parse((await tools.Call(name, JsonSerializer.SerializeToElement(input))).GetRawText())!;
     }
@@ -321,6 +329,15 @@ try
 finally
 {
     folder.Delete(true);
+}
+
+static async Task<JsonNode> Setup(HttpClient http, string rootUrl)
+{
+    using var response = await http.PostAsJsonAsync(rootUrl + "/api/auth/setup",
+        new { username = "owner", displayName = "Owner", password = "secret" });
+    var text = await response.Content.ReadAsStringAsync();
+    Check(response.StatusCode == HttpStatusCode.Created, $"setup failed: {response.StatusCode} {text}");
+    return JsonNode.Parse(text)!;
 }
 
 static void Check(bool condition, string message)

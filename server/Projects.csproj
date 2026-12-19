@@ -10,4 +10,13 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.16" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16" PrivateAssets="all" />
   </ItemGroup>
+  <Target Name="CopyWebToPublish" AfterTargets="Publish"
+          Condition="Exists('$(MSBuildProjectDirectory)/../web/dist/index.html')">
+    <ItemGroup>
+      <WebDistFiles Include="$(MSBuildProjectDirectory)/../web/dist/**/*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(WebDistFiles)"
+          DestinationFiles="@(WebDistFiles->'$(PublishDir)wwwroot/%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+  </Target>
 </Project>
