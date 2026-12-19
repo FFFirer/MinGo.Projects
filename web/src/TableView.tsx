@@ -60,7 +60,7 @@ export function TableView(props: {
     if (column === "title") draft = item.title
     else if (field) {
       const value = fieldValue(item, field.id)
-      if (field.type === "MultiSelect") draft = Array.isArray(value) ? [...value as string[]] : []
+      if (field.type === "MultiSelect" || field.type === "User") draft = Array.isArray(value) ? [...value as string[]] : []
       else if (field.type === "Boolean") draft = value === undefined ? "" : String(value)
       else draft = value === undefined ? "" : String(value)
     }

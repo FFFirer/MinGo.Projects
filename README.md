@@ -46,7 +46,7 @@ dotnet run --project tests/P3
 pnpm --dir web build
 node tests/e2e/run.mjs
 ./tests/smoke.ps1
-openspec validate --changes --strict
+openspec validate --all --strict
 ```
 
 `tests/P1` 覆盖数据核心、迁移升级与恢复、生命周期、并发版本、字段与选项回滚、类型化值、统一查询/游标分页及 MCP 进程内契约；`tests/P2` 覆盖视图迁移与保护、配置修复、看板移动与 Rank/冲突原子性；`tests/P3` 覆盖首位 Owner 初始化与登录注销、角色矩阵与最后 Owner 并发保护、User 字段、评论/父子/活动事务、SSE 授权与移除、412 当前快照、备份恢复/密钥持久化/健康检查/迁移门禁。`tests/e2e/run.mjs` 使用临时库启动真实 API 与生产前端，按可访问名称覆盖 P2/P3 浏览器流程（登录页、评论、冲突面板、实时同步、离线草稿等）。结果分别记录在 [P1](docs/quality/p1-verification.md)、[P2](docs/quality/p2-verification.md)、[P3](docs/quality/p3-verification.md) 验证记录。`tests/smoke.ps1` 使用独立进程验证初始化、默认状态、更新回读和项目隔离；前端构建包含 TypeScript 检查。CI 流水线定义在 `.github/workflows/ci.yml`。

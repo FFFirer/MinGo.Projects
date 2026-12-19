@@ -1,6 +1,6 @@
 # 项目生命周期使用说明
 
-对应变更 [1A 项目生命周期](../../openspec/changes/p1a-project-lifecycle/proposal.md)、需求 R01。接口根路径为 `/api/projects`，错误统一返回 `{ "code": "错误码", "path": "可选字段路径" }`。
+对应变更 [1A 项目生命周期](../../openspec/changes/archive/2026-12-19-p1a-project-lifecycle/proposal.md)、需求 R01。接口根路径为 `/api/projects`，错误统一返回 `{ "code": "错误码", "path": "可选字段路径" }`。
 
 ## 接口
 

@@ -54,6 +54,7 @@ export function Sidebar(props: {
         <Show when={props.projects.length === 0}><p class="hint">还没有项目，先新建一个。</p></Show>
       </nav>
       <div class="user-bar">
+        {auth.logoutError() && <span role="alert">{auth.logoutError()}</span>}
         <span aria-label="当前用户">{auth.user()?.displayName ?? auth.user()?.username}</span>
         <button type="button" class="icon-btn" aria-label="退出登录" title="退出登录"
           onClick={() => void auth.logout()}>{createElement(LogOut)}</button>

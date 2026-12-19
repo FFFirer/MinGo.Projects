@@ -1,6 +1,6 @@
 # 多端一致性使用说明
 
-对应变更 [3C 多端一致性](../../openspec/changes/p3c-live-updates/proposal.md)、需求 R10。P1 已提供写入版本和 412/428；本阶段补齐冲突比较确认、按项目授权的 SSE 订阅和重连草稿保护。
+对应变更 [3C 多端一致性](../../openspec/changes/archive/2026-12-19-p3c-live-updates/proposal.md)、需求 R10。P1 已提供写入版本和 412/428；本阶段补齐冲突比较确认、按项目授权的 SSE 订阅和重连草稿保护。
 
 ## 冲突比较与确认重提
 

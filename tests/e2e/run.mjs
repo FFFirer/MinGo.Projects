@@ -783,6 +783,25 @@ async function scenarioP3(page) {
   await openView(page, pid, tableView.id)
   await ownerSse
 
+  const owners = await addField(pid, "owners", "负责人", "User")
+  const config = tableConfig(status)
+  config.columns.push({ fieldId: owners.id, width: 220, visible: true })
+  const assignmentView = await api("POST", `/${pid}/views`, { name: "分配", config })
+  const editorId = (await api("GET", `/${pid}/members`)).find(m => m.username === "editor").userId
+  await setField(pid, item, owners.id, [editorId])
+  await openView(page, pid, assignmentView.id)
+  await page.getByRole("button", { name: "编辑 协作任务 的 负责人" }).click()
+  check(await page.getByLabel("Editor", { exact: true }).isChecked(), "existing assignment checked")
+  const viewerBox = page.getByLabel("Viewer", { exact: true })
+  await viewerBox.check()
+  await viewerBox.press("Enter")
+  await waitFor(async () => {
+    const saved = await api("GET", `/${pid}/items/${item.id}`)
+    const ids = saved.values.find(v => v.fieldId === owners.id)?.value
+    return ids?.length === 2 && ids.includes(editorId)
+  }, "adding an assignee preserves original")
+  await openView(page, pid, tableView.id)
+
   async function loginContext(username) {
     const extra = await browser.newContext({ viewport: { width: 1280, height: 800 } })
     const extraPage = await extra.newPage()
@@ -867,6 +886,9 @@ async function scenarioP3(page) {
   await api("DELETE", `/${pid}/members/${viewerUser.userId}`, undefined, undefined, 204)
   await waitFor(async () => new URL(viewerPage.url()).pathname === "/", "removed viewer leaves workspace", 8000)
   check(await viewerPage.getByRole("link", { name: "P3协作" }).count() === 0, "removed project hidden")
+  await viewerPage.route("**/api/auth/logout", route => route.fulfill({ status: 412, json: { code: "logout_failed" } }), { times: 1 })
+  await viewerPage.getByRole("button", { name: "退出登录" }).click()
+  await viewerPage.getByText(/退出登录失败/).waitFor()
   await viewerPage.getByRole("button", { name: "退出登录" }).click()
   await viewerPage.getByRole("button", { name: "登录", exact: true }).waitFor()
   await viewer.extra.close()

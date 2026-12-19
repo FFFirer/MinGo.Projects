@@ -161,7 +161,6 @@ export function WorkspacePage() {
   let lastTrigger: HTMLElement | undefined
   let activeItemId = ""
   let eventSource: EventSource | undefined
-  let sseOpened = false
   let sseRefreshTimer: number | undefined
   let sseRefreshMembers = false
 
@@ -239,7 +238,6 @@ export function WorkspacePage() {
     if (sseRefreshTimer) { clearTimeout(sseRefreshTimer); sseRefreshTimer = undefined }
     eventSource?.close()
     eventSource = undefined
-    sseOpened = false
     setLiveState("")
   }
 
@@ -314,10 +312,9 @@ export function WorkspacePage() {
       void refreshProjects()
     })
     source.onopen = () => {
-      const reconnected = sseOpened
-      sseOpened = true
+      if (eventSource !== source) return
       setLiveState("")
-      if (reconnected) void liveRefresh(projectId)
+      void liveRefresh(projectId)
     }
     source.onerror = () => {
       if (eventSource === source) setLiveState("实时连接中断，正在重连，重连后将同步最新数据…")

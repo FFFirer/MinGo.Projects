@@ -202,13 +202,15 @@ public static class ProjectsHost
         project.MapGet("/events", async (Guid projectId, HttpContext ctx, Workspace w, ProjectEventBus bus, CurrentUser current) =>
         {
             await w.RequireProjectRole(projectId, "Viewer");
+            using var subscription = bus.Subscribe(projectId);
+            // Membership may have changed between authorization and subscription.
+            await w.RequireProjectRole(projectId, "Viewer");
             var userId = current.UserId!.Value;
             ctx.Response.Headers.ContentType = "text/event-stream";
             ctx.Response.Headers.CacheControl = "no-cache";
             ctx.Response.Headers.Connection = "keep-alive";
             await ctx.Response.WriteAsync(": connected\n\n");
             await ctx.Response.Body.FlushAsync(ctx.RequestAborted);
-            using var subscription = bus.Subscribe(projectId);
             try
             {
                 await foreach (var ev in subscription.Reader.ReadAllAsync(ctx.RequestAborted))

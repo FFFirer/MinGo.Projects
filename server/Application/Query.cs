@@ -14,7 +14,10 @@ public record QueryResult(ItemPage[] Groups);
 
 public partial class Workspace
 {
-    record Bookmark(string Scope, Guid? Group, JsonElement Key, Guid Id);
+    record Bookmark(string Scope, Guid? Group, JsonElement Key, Guid Id, string? KeyHash = null);
+
+    static string KeyHash(string value) => Convert.ToHexString(
+        System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(value)));
 
     public async Task<QueryResult> Query(Guid projectId, ItemQuery q)
     {
@@ -102,7 +105,16 @@ public partial class Workspace
         if (cursor != null)
         {
             T? last;
-            try { last = cursor.Key.Deserialize<T>(); }
+            try
+            {
+                if (cursor.KeyHash != null)
+                {
+                    last = await rows.Where(i => i.Id == cursor.Id).Select(key).SingleOrDefaultAsync();
+                    if (last is not string text || KeyHash(text) != cursor.KeyHash)
+                        throw new Fault("invalid_cursor");
+                }
+                else last = cursor.Key.Deserialize<T>();
+            }
             catch (JsonException) { throw new Fault("invalid_cursor"); }
             Expression<Func<WorkItem,bool>> afterId = i => i.Id.CompareTo(cursor.Id) > 0;
             var tie = Expression.Invoke(afterId, arg);
@@ -135,8 +147,11 @@ public partial class Workspace
             values.RemoveAt(q.Limit);
             var tail = values[^1];
             var tailKey = await rows.Where(i => i.Id == tail.Id).Select(key).SingleAsync();
-            next = WebEncoders.Base64UrlEncode(JsonSerializer.SerializeToUtf8Bytes(
-                new Bookmark(scope, bucket, JsonSerializer.SerializeToElement(tailKey), tail.Id)));
+            // Keep long text boundaries within the cursor limit, even after JSON escaping.
+            var bookmark = tailKey is string text && text.Length > 3000
+                ? new Bookmark(scope, bucket, JsonSerializer.SerializeToElement<string?>(null), tail.Id, KeyHash(text))
+                : new Bookmark(scope, bucket, JsonSerializer.SerializeToElement(tailKey), tail.Id);
+            next = WebEncoders.Base64UrlEncode(JsonSerializer.SerializeToUtf8Bytes(bookmark));
         }
         return new ItemPage(bucket, count, values.Select(Map).ToArray(), next);
     }

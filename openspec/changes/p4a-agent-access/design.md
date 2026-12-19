@@ -2,7 +2,7 @@
 
 **4A Agent 与 CLI** · [实施路线图](../../../docs/plan/roadmap.md) · [需求 R12](../../../docs/design/product.md)
 
-前置工作包括[1F](../p1f-mcp-contract/proposal.md)、[3A](../p3a-project-access/proposal.md)、[3B](../p3b-collaboration-history/proposal.md)、[3C](../p3c-live-updates/proposal.md)、[3D](../p3d-self-hosting/proposal.md)。本项按需启动。
+前置工作包括[1F](../archive/2026-12-19-p1f-mcp-contract/proposal.md)、[3A](../archive/2026-12-19-p3a-project-access/proposal.md)、[3B](../archive/2026-12-19-p3b-collaboration-history/proposal.md)、[3C](../archive/2026-12-19-p3c-live-updates/proposal.md)、[3D](../archive/2026-12-19-p3d-self-hosting/proposal.md)。本项按需启动。
 
 应用内工具契约就绪后，外部调用仍需身份、权限收窄、撤销和审计。涉及令牌存储与管理页、MCP 传输层、CLI 和审计记录。
 

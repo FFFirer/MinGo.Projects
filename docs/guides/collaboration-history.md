@@ -1,6 +1,6 @@
 # 协作记录使用说明
 
-对应变更 [3B 协作记录](../../openspec/changes/p3b-collaboration-history/proposal.md)、需求 R09。评论与活动都按项目、工作项授权，读取需要 Viewer+，发表评论需要 Editor+。
+对应变更 [3B 协作记录](../../openspec/changes/archive/2026-12-19-p3b-collaboration-history/proposal.md)、需求 R09。评论与活动都按项目、工作项授权，读取需要 Viewer+，发表评论需要 Editor+。
 
 ## 评论
 

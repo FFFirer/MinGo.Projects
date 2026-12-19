@@ -1,6 +1,6 @@
 # 体验回归使用说明
 
-对应变更 [2E 体验回归](../../openspec/changes/p2e-experience-regression/proposal.md)、需求 R01–R07。
+对应变更 [2E 体验回归](../../openspec/changes/archive/2026-12-19-p2e-experience-regression/proposal.md)、需求 R01–R07。
 
 ## 运行方式
 

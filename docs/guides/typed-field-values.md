@@ -1,6 +1,6 @@
 # 类型化字段读写使用说明
 
-对应变更 [1D 类型化字段读写](../../openspec/changes/p1d-typed-field-values/proposal.md)、需求 R03。路径位于 `/api/projects/{projectId}/items/{itemId}/fields/{fieldId}`。
+对应变更 [1D 类型化字段读写](../../openspec/changes/archive/2026-12-19-p1d-typed-field-values/proposal.md)、需求 R03。路径位于 `/api/projects/{projectId}/items/{itemId}/fields/{fieldId}`。
 
 ## 写入与清除
 

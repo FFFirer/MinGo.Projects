@@ -1,6 +1,6 @@
 # 视图与导航使用说明
 
-对应变更 [2A 视图与导航](../../openspec/changes/p2a-saved-views/proposal.md)、需求 R05。视图保存带 `schemaVersion: 1` 的配置 JSON，路由与配置只引用稳定的项目、视图、字段与工作项 ID。
+对应变更 [2A 视图与导航](../../openspec/changes/archive/2026-12-19-p2a-saved-views/proposal.md)、需求 R05。视图保存带 `schemaVersion: 1` 的配置 JSON，路由与配置只引用稳定的项目、视图、字段与工作项 ID。
 
 ## 接口
 

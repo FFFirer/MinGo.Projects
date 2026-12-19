@@ -90,6 +90,7 @@ try
     await Login(editorHttp, baseUrl, "editor", "secret");
     using var viewerHttp = Client(baseUrl);
     await Login(viewerHttp, baseUrl, "viewer", "secret");
+    await Api(viewerHttp, baseUrl, "POST", "/api/users", new { username = "denied", password = "secret" }, 403);
     using var outsiderHttp = Client(baseUrl);
     await Login(outsiderHttp, baseUrl, "outsider", "secret");
 
@@ -220,6 +221,8 @@ try
     Check((await Api(editorHttp, baseUrl, "GET", $"/api/projects/{pid}/items/{conflictId}"))["body"]!.ToString() == "first", "conflict did not overwrite");
     await Api(editorHttp, baseUrl, "PATCH", $"/api/projects/{pid}/items/{conflictId}", new { body = "second" }, 200, 2);
 
+    await Api(ownerClient, baseUrl, "PATCH", $"/api/projects/{pid}/fields/{userFieldId}",
+        new { defaultValue = new[] { viewerId, editorId } }, 200);
     // SSE stream: viewer sees committed change, then removal closes connection and reconnect is rejected.
     using var sseClient = Client(baseUrl);
     await Login(sseClient, baseUrl, "viewer", "secret");
@@ -235,6 +238,9 @@ try
     var revokedTask = ReadEvent(reader, "access.revoked");
     await Api(ownerClient, ownerClientUrl, "DELETE", $"/api/projects/{pid}/members/{viewerId}", null, 204);
     await revokedTask;
+    var afterRemoval = await Api(ownerClient, baseUrl, "POST", $"/api/projects/{pid}/items", new { title = "After removal" }, 201);
+    var assigned = afterRemoval["values"]!.AsArray().Single(v => v!["fieldId"]!.ToString() == userFieldId)!["value"]!.AsArray();
+    Check(assigned.Count == 1 && assigned[0]!.ToString() == editorId, "removed member pruned from defaults");
     Check(await ReadLine(reader, 3000) == null, "SSE closes after member removal");
     using var reconnect = await sseClient.GetAsync(baseUrl + $"/api/projects/{pid}/events");
     Check(reconnect.StatusCode == HttpStatusCode.NotFound, "removed member SSE reconnect rejected");
@@ -277,6 +283,27 @@ try
         Check(deep.StatusCode == HttpStatusCode.OK && (await deep.Content.ReadAsStringAsync()).Contains("MINGO_SPA"), "SPA fallback");
         await restored.StopAsync();
     }
+    await using (var prior = new ProjectsDb(new DbContextOptionsBuilder<ProjectsDb>()
+        .UseSqlite($"Data Source={Path.Combine(folder.FullName, "prior.db")};Pooling=false").Options))
+    {
+        await prior.GetService<IMigrator>().MigrateAsync("20261219035703_P3AccessCollaboration");
+        foreach (var name in new[] { "initial", "another" })
+            await prior.Database.ExecuteSqlInterpolatedAsync(
+                $"INSERT INTO Users (Id, Username, NormalizedUsername, DisplayName, PasswordHash, PasswordSalt, CreatedAt) VALUES ({Guid.NewGuid()}, {name}, {name}, {name}, '', '', {DateTime.UtcNow})");
+        var projectId = Guid.NewGuid();
+        var memberId = await prior.Users.Where(u => u.Username == "initial").Select(u => u.Id).SingleAsync();
+        var stale = JsonSerializer.Serialize(new[] { memberId, Guid.NewGuid() });
+        await prior.Database.ExecuteSqlInterpolatedAsync(
+            $"INSERT INTO Projects (Id, Name, Description) VALUES ({projectId}, 'Existing', '')");
+        await prior.Database.ExecuteSqlInterpolatedAsync(
+            $"INSERT INTO ProjectMembers (ProjectId, UserId, Role, CreatedAt) VALUES ({projectId}, {memberId}, 'Owner', {DateTime.UtcNow})");
+        await prior.Database.ExecuteSqlInterpolatedAsync(
+            $"INSERT INTO Fields (Id, ProjectId, Name, Key, Type, Position, Disabled, DefaultJson) VALUES ({Guid.NewGuid()}, {projectId}, 'Assignee', 'assignee', 'User', 1, 0, {stale})");
+        await prior.Database.MigrateAsync();
+        Check((await prior.Fields.SingleAsync()).DefaultJson == JsonSerializer.Serialize(new[] { memberId }), "upgrade repairs stale defaults");
+        Check((await prior.Users.SingleAsync(u => u.IsAdmin)).Username == "initial", "only original account becomes administrator");
+    }
+
     // Pending migrations gate: production app does not auto-migrate and reports unhealthy.
     var oldDb = Path.Combine(folder.FullName, "old.db");
     var oldCs = $"Data Source={oldDb};Pooling=false";

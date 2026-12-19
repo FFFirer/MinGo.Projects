@@ -47,7 +47,7 @@ public partial class Workspace
         }
         var sample = new WorkItem { Title = "" };
         SetValue(sample, f, value, members);
-        f.DefaultJson = JsonSerializer.Serialize(ValueOf(sample.Values.Single()));
+        f.DefaultJson = sample.Values.Count == 0 ? null : JsonSerializer.Serialize(ValueOf(sample.Values.Single()));
     }
 
     public Task<FieldDto> AddField(Guid projectId, NewField input) => Write(projectId, async p =>

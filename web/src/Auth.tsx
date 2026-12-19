@@ -5,6 +5,7 @@ import { api, errorMessage, type User } from "./api"
 type AuthState = {
   user: () => User | null
   refresh: () => Promise<void>
+  logoutError: () => string
   logout: () => Promise<void>
 }
 
@@ -67,12 +68,15 @@ export function AuthGate(props: { children: any }) {
   }
 
   async function logout() {
-    try { await api.logout() } catch { /* session already gone */ }
+    try { await api.logout() } catch {
+      setError("退出登录失败，会话可能仍有效，请重试。")
+      return
+    }
     setUser(null)
     setError("")
   }
 
-  const state: AuthState = { user, refresh, logout }
+  const state: AuthState = { user, refresh, logout, logoutError: error }
 
   return <Show when={!loading()} fallback={<main class="auth-page"><p role="status">正在检查登录状态…</p></main>}>
     <Show when={user()} fallback={

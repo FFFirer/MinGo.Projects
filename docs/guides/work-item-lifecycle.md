@@ -1,6 +1,6 @@
 # 工作项生命周期使用说明
 
-对应变更 [1B 工作项生命周期](../../openspec/changes/p1b-work-item-lifecycle/proposal.md)、需求 R02 与 R10 的写入冲突部分。路径位于 `/api/projects/{projectId}/items`。
+对应变更 [1B 工作项生命周期](../../openspec/changes/archive/2026-12-19-p1b-work-item-lifecycle/proposal.md)、需求 R02 与 R10 的写入冲突部分。路径位于 `/api/projects/{projectId}/items`。
 
 ## 接口
 

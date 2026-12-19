@@ -18,9 +18,9 @@
 - **WHEN** 同一创建事件到达两次，随后收到对应 Issue 的更新
 - **THEN** 仅关联一条工作项，仅更新已映射字段。
 
-### Requirement: 关联多次 AIWorkbench 运行
+### Requirement: 关联多次外部运行
 
-系统 SHALL 关联多次 AIWorkbench 运行。
+系统 SHALL 关联多次外部运行。
 
 #### Scenario: 同一工作项收到一次失败和一次成功的外部执行通知
 

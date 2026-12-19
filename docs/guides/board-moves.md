@@ -1,6 +1,6 @@
 # 看板移动使用说明
 
-对应变更 [2D 看板移动](../../openspec/changes/p2d-board-moves/proposal.md)、需求 R07。
+对应变更 [2D 看板移动](../../openspec/changes/archive/2026-12-19-p2d-board-moves/proposal.md)、需求 R07。
 
 ## 分列规则
 

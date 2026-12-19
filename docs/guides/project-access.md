@@ -1,6 +1,6 @@
 # 身份与授权使用说明
 
-对应变更 [3A 身份与授权](../../openspec/changes/p3a-project-access/proposal.md)、需求 R08。除公开认证接口与健康检查外，所有 `/api/**` 请求都需要登录并具备对应项目的成员角色。
+对应变更 [3A 身份与授权](../../openspec/changes/archive/2026-12-19-p3a-project-access/proposal.md)、需求 R08。除公开认证接口与健康检查外，所有 `/api/**` 请求都需要登录并具备对应项目的成员角色。
 
 ## 初始化、登录与注销
 
@@ -11,7 +11,11 @@
 | `POST /api/auth/login` | 公开 | `{ username, password }` 校验 PBKDF2-SHA256 密码并写入 HttpOnly、SameSite=Lax 的 `mingo_session` Cookie。 |
 | `POST /api/auth/logout` | 公开 | 清除会话 Cookie；注销后的受保护请求返回 401 `unauthorized`。 |
 | `GET /api/auth/me` | 已登录 | 返回当前用户 `{ id, username, displayName }`。 |
-| `POST /api/users` | 已登录 | 创建供其他成员登录的账户；用户名大小写不敏感唯一。不会自动授予项目访问权。 |
+| `POST /api/users` | 初始化管理员 | 创建供其他成员登录的账户；用户名大小写不敏感唯一。不会自动授予项目访问权。 |
+
+升级时，AccountAdministration 迁移将 Users 表中 rowid 最小的账户设为初始化管理员。项目 Owner 权限仅适用于本项目。注销失败时请重试，浏览器会话可能仍然有效。
+
+升级时也会清理已离开项目的默认负责人。移除成员会同步清理 User 字段默认值，保留已有工作项的历史分配。再次编辑该字段时只能提交现有成员。
 
 - 首位访客不会被自动认领或自动成为 Owner；没有调用初始化接口时项目 API 一律 401。
 - 初始化不会在重启时重置账户或项目归属；数据保护密钥可通过 `Auth:KeysPath` 持久化，使已登录 Cookie 在重启后仍有效。

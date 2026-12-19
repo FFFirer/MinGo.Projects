@@ -262,6 +262,12 @@ try
             }
         }
     }
+    await Api("PUT",items+"/"+tied+"/fields/"+ids["Text"],new {value=new string('a',40000)},200,tiedVersion++);
+    var longPage=(await Api("POST",query,new {sortBy=ids["Text"],limit=1}))["groups"]![0]!;
+    var longCursor=longPage["next"]!.ToString();
+    Check(longPage["items"]![0]!["id"]!.ToString()==tied && longCursor.Length<=32768,"bounded text cursor");
+    var following=(await Api("POST",query,new {sortBy=ids["Text"],limit=1,cursor=longCursor}))["groups"]![0]!;
+    Check(following["items"]![0]!["id"]!.ToString()!=tied,"long text continuation");
     await Api("POST",query,new {cursor="garbage"},400);
     foreach(var statement in new[]{"SELECT Id FROM Items WHERE ProjectId='x' AND IsArchived=0 ORDER BY Rank,Id",
         "SELECT WorkItemId FROM FieldValue WHERE FieldId='x' AND ChoiceId='y'"})

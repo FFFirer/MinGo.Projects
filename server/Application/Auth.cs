@@ -100,7 +100,7 @@ public partial class Workspace
         var password = ValidatePassword(input.Password);
         var account = new AppUser
         {
-            Username = username, NormalizedUsername = normalized,
+            IsAdmin = true, Username = username, NormalizedUsername = normalized,
             DisplayName = ValidateDisplayName(input.DisplayName, username)
         };
         (account.PasswordHash, account.PasswordSalt) = Passwords.Hash(password);
@@ -125,6 +125,8 @@ public partial class Workspace
     public async Task<UserDto> CreateUser(NewUserRequest input)
     {
         if (current.UserId == null) throw new Fault("unauthorized", 401);
+        if (!await db.Users.AnyAsync(u => u.Id == current.UserId && u.IsAdmin))
+            throw new Fault("forbidden", 403);
         var username = NormalizeUsername(input.Username);
         var normalized = username.ToLowerInvariant();
         if (await db.Users.AnyAsync(u => u.NormalizedUsername == normalized)) throw new Fault("duplicate_username", 409);
@@ -191,8 +193,14 @@ public partial class Workspace
                 var owners = await db.ProjectMembers.CountAsync(m => m.ProjectId == p.Id && m.Role == "Owner");
                 if (owners <= 1) throw new Fault("last_owner", 409);
             }
+            foreach (var field in p.Fields.Where(f => f.Type == "User" && f.DefaultJson != null))
+            {
+                var ids = System.Text.Json.JsonSerializer.Deserialize<Guid[]>(field.DefaultJson!)!;
+                if (!ids.Contains(userId)) continue;
+                var remaining = ids.Where(id => id != userId).ToArray();
+                field.DefaultJson = remaining.Length == 0 ? null : System.Text.Json.JsonSerializer.Serialize(remaining);
+            }
             db.ProjectMembers.Remove(member);
-            await Task.CompletedTask;
             return true;
         }, requiredRole: "Owner", allowArchived: true);
         events.Publish(projectId, new ProjectEvent("member.changed", null, null, userId, DateTime.UtcNow));

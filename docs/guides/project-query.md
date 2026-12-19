@@ -1,6 +1,6 @@
 # 统一查询使用说明
 
-对应变更 [1E 统一查询](../../openspec/changes/p1e-project-query/proposal.md)、需求 R04。接口为 `POST /api/projects/{projectId}/items/query`，HTTP 与 MCP 工具 `query_items` 共用同一查询处理器。
+对应变更 [1E 统一查询](../../openspec/changes/archive/2026-12-19-p1e-project-query/proposal.md)、需求 R04。接口为 `POST /api/projects/{projectId}/items/query`，HTTP 与 MCP 工具 `query_items` 共用同一查询处理器。
 
 ## 请求
 
@@ -47,7 +47,7 @@
 - 项目范围位于整棵条件树外层，搜索、OR 条件与分组都不能跨项目返回数据。
 - 布尔 `eq: false` 只匹配显式设置为 `false` 的记录，未设置值不匹配。
 - 排序以“排序字段值 + `id`”组成稳定键，值相同按 `id` 升序打破平局；未设置值始终排在最后，包括降序查询。
-- 游标同时编码查询指纹、分组和最后一条记录的键；条件、项目或分组被修改后旧游标失效（400 `invalid_cursor`）。所有页无重复、无遗漏，`total` 为该组总数。
+- 游标同时编码查询指纹、分组和最后一条记录的键；条件、项目或分组被修改后旧游标失效（400 `invalid_cursor`）。长文本排序时游标保存边界记录 ID 和文本摘要，边界记录被删除或排序值变化后需重新查询。数据稳定时所有页无重复、无遗漏，`total` 为该组总数。
 - 响应 `groups` 每组包含 `choiceId`（非分组查询为 `null`）、`total`、`items` 与 `next`。首次不带游标请求会返回各分组首页；对包含后续页的分组逐个携带其 `next` 继续读取。
 - SQLite 索引覆盖项目归档与排序 `(ProjectId, IsArchived, Rank, Id)` 以及字段/选项反查，测试通过 `EXPLAIN QUERY PLAN` 核对。
 

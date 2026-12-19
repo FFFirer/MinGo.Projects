@@ -1,6 +1,6 @@
 # 表格与详情使用说明
 
-对应变更 [2B 表格与详情](../../openspec/changes/p2b-table-editing/proposal.md)、需求 R02、R03、R06。
+对应变更 [2B 表格与详情](../../openspec/changes/archive/2026-12-19-p2b-table-editing/proposal.md)、需求 R02、R03、R06。
 
 ## 快速添加
 

@@ -1,6 +1,6 @@
 # 查询工具栏使用说明
 
-对应变更 [2C 查询工具栏](../../openspec/changes/p2c-query-toolbar/proposal.md)、需求 R04、R05。工具栏统一驱动表格与看板查询，两者使用同一搜索、归档范围、条件树与排序参数。
+对应变更 [2C 查询工具栏](../../openspec/changes/archive/2026-12-19-p2c-query-toolbar/proposal.md)、需求 R04、R05。工具栏统一驱动表格与看板查询，两者使用同一搜索、归档范围、条件树与排序参数。
 
 ## 查询控件
 

@@ -1,6 +1,6 @@
 # MCP 工具契约使用说明
 
-对应变更 [1F MCP 工具契约](../../openspec/changes/p1f-mcp-contract/proposal.md)、需求 R12。P1 只交付进程内工具契约与测试样例，不注册公开 MCP 传输；令牌签发、授权和外部调用在 3A/4A 完成后开放。
+对应变更 [1F MCP 工具契约](../../openspec/changes/archive/2026-12-19-p1f-mcp-contract/proposal.md)、需求 R12。P1 只交付进程内工具契约与测试样例，不注册公开 MCP 传输；令牌签发、授权和外部调用在 3A/4A 完成后开放。
 
 ## 工具列表
 

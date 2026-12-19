@@ -75,6 +75,7 @@ public class SelectedUser
 
 public class AppUser
 {
+    public bool IsAdmin { get; init; }
     public Guid Id { get; init; } = Guid.NewGuid();
     public required string Username { get; init; }
     public string NormalizedUsername { get; init; } = "";

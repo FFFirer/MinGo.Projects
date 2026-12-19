@@ -1,6 +1,6 @@
 # 自托管发布使用说明
 
-对应变更 [3D 自托管发布](../../openspec/changes/p3d-self-hosting/proposal.md)、需求 R11。单镜像同时托管同源前端、API、迁移入口与备份恢复命令；SQLite 数据库与数据保护密钥持久化在 `/data` 卷。
+对应变更 [3D 自托管发布](../../openspec/changes/archive/2026-12-19-p3d-self-hosting/proposal.md)、需求 R11。单镜像同时托管同源前端、API、迁移入口与备份恢复命令；SQLite 数据库与数据保护密钥持久化在 `/data` 卷。
 
 ## 镜像与 Compose
 
