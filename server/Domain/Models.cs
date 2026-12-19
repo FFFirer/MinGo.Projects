@@ -63,3 +63,14 @@ public class SelectedChoice
     public Guid FieldId { get; init; }
     public Guid ChoiceId { get; init; }
 }
+
+public class ProjectView
+{
+    public Guid Id { get; init; } = Guid.NewGuid();
+    public Guid ProjectId { get; init; }
+    public required string Name { get; set; }
+    public string ConfigJson { get; set; } = "{}";
+    public bool IsDefault { get; set; }
+    public int Position { get; set; }
+    public DateTime CreatedAt { get; init; } = DateTime.UtcNow;
+}

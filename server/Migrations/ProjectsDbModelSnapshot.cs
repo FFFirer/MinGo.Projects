@@ -131,6 +131,40 @@ namespace MinGo.Projects.Migrations
                     b.ToTable("Projects");
                 });
 
+            modelBuilder.Entity("MinGo.Projects.Domain.ProjectView", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ConfigJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsDefault")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProjectId", "Name")
+                        .IsUnique();
+
+                    b.ToTable("Views", (string)null);
+                });
+
             modelBuilder.Entity("MinGo.Projects.Domain.SelectedChoice", b =>
                 {
                     b.Property<Guid>("WorkItemId")
@@ -230,6 +264,15 @@ namespace MinGo.Projects.Migrations
                         .HasForeignKey("FieldId", "ChoiceId")
                         .HasPrincipalKey("FieldId", "Id")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("MinGo.Projects.Domain.ProjectView", b =>
+                {
+                    b.HasOne("MinGo.Projects.Domain.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("MinGo.Projects.Domain.SelectedChoice", b =>

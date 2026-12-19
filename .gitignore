@@ -5,3 +5,4 @@
 *.db*
 .env
 .vs/
+tests/e2e/artifacts/

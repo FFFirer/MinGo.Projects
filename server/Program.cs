@@ -20,6 +20,7 @@ public static class ProjectsHost
         {
             using var scope = app.Services.CreateScope();
             scope.ServiceProvider.GetRequiredService<ProjectsDb>().Database.Migrate();
+            scope.ServiceProvider.GetRequiredService<Workspace>().EnsureDefaultViews().GetAwaiter().GetResult();
             app.MapOpenApi();
         }
 
@@ -46,6 +47,21 @@ public static class ProjectsHost
             .Produces(400).Produces(404).Produces(409);
         project.MapPost("/archive", (Guid projectId, Workspace w) => w.Archive(projectId, true));
         project.MapPost("/restore", (Guid projectId, Workspace w) => w.Archive(projectId, false));
+
+        var views = project.MapGroup("/views");
+        views.MapGet("/", (Guid projectId, Workspace w) => w.ListViews(projectId));
+        views.MapPost("/", async (Guid projectId, NewView input, Workspace w) =>
+            TypedResults.Created($"/api/projects/{projectId}/views", await w.CreateView(projectId, input)));
+        views.MapGet("/{viewId:guid}", (Guid projectId, Guid viewId, Workspace w) => w.GetView(projectId, viewId));
+        views.MapPatch("/{viewId:guid}", (Guid projectId, Guid viewId, ViewPatch patch, Workspace w) =>
+            w.EditView(projectId, viewId, patch));
+        views.MapPost("/{viewId:guid}/copy", async (Guid projectId, Guid viewId, CopyView input, Workspace w) =>
+            TypedResults.Created($"/api/projects/{projectId}/views", await w.CopyView(projectId, viewId, input)));
+        views.MapDelete("/{viewId:guid}", async (Guid projectId, Guid viewId, Workspace w) =>
+        {
+            await w.DeleteView(projectId, viewId);
+            return Results.NoContent();
+        });
 
         var fields = project.MapGroup("/fields");
         fields.MapGet("/", async (Guid projectId, Workspace w) => (await w.Detail(projectId)).Fields);
@@ -78,6 +94,12 @@ public static class ProjectsHost
         foreach (var action in new[] { "archive", "restore" })
             item.MapPost("/" + action, async (Guid projectId, Guid id, Workspace w, HttpContext ctx) =>
                 Tagged(ctx, await w.ArchiveItem(projectId, id, ctx.Request.Headers.IfMatch, action == "archive")));
+        item.MapPost("/move", async (Guid projectId, Guid id, MoveRequest input, Workspace w, HttpContext ctx) =>
+        {
+            var tag = ctx.Request.Headers.IfMatch.ToString();
+            if (string.IsNullOrWhiteSpace(tag) && input.Version is long version) tag = Workspace.Tag(version);
+            return Tagged(ctx, await w.Move(projectId, id, tag, input));
+        });
         item.MapPut("/fields/{fieldId:guid}", async (Guid projectId, Guid id, Guid fieldId, FieldInput input,
             Workspace w, HttpContext ctx) =>
             Tagged(ctx, await w.Set(projectId, id, fieldId, ctx.Request.Headers.IfMatch, input.Read())));

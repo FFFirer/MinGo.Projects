@@ -52,6 +52,7 @@ public partial class Workspace(ProjectsDb db)
         status.DefaultJson = JsonSerializer.Serialize(status.Choices.First().Id);
         project.Fields.Add(status);
         db.Projects.Add(project);
+        db.Views.AddRange(DefaultViews(project));
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
         return Map(project);
