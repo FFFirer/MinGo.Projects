@@ -1,6 +1,6 @@
 # MCP 工具契约使用说明
 
-对应变更 [1F MCP 工具契约](../../openspec/changes/archive/2026-12-19-p1f-mcp-contract/proposal.md)、需求 R12。P1 只交付进程内工具契约与测试样例，不注册公开 MCP 传输；令牌签发、授权和外部调用在 3A/4A 完成后开放。
+对应变更 [1F MCP 工具契约](../../openspec/changes/archive/2026-12-19-p1f-mcp-contract/proposal.md)、需求 R12。P1 只交付进程内工具契约与测试样例，不注册公开 MCP 传输；令牌签发、授权、外部调用与扩展工作项工具已在 [4A Agent 与 CLI](../../openspec/changes/p4a-agent-access/proposal.md) 开放，当前完整接入、权限、审计与 CLI 说明见 [Agent 与 CLI 接入使用说明](agent-access.md)。本文保留 1F 五个工具的兼容契约说明。
 
 ## 工具列表
 
@@ -25,7 +25,7 @@
 ## 发现与操作边界
 
 - 不预设英文状态名或固定选项 ID；先调用 `discover_fields`，再使用返回的字段 ID、选项 ID 与当前 `version`。
-- 活动项目的 `operations` 为 `["query_items", "create_item", "set_field"]`；归档项目只允许 `["query_items"]`。
+- 1F 阶段活动项目的 `operations` 为 `["query_items", "create_item", "set_field"]`，归档项目只允许 `["query_items"]`。4A 后同一 `discover_fields` 会按令牌范围、当前角色与项目状态返回完整可读/可写工具集合；只读、降权或归档项目只声明可读操作，详见 [Agent 与 CLI 接入使用说明](agent-access.md)。
 - 不同项目的状态字段、选项 ID 相互隔离，发现结果取自各自项目。
 
 ## 错误与恢复提示
@@ -40,4 +40,4 @@
 
 ## 契约测试
 
-`tests/P1` 通过依赖注入获取 `ToolContract` 并以 JSON 输入调用，不启动网络传输。测试核对 Schema、项目隔离发现、按发现 ID 创建与局部更新、未指定属性保留、错误恢复提示、旧版本不覆盖，以及相同条件经工具与 HTTP API 返回完全一致的查询结果。
+`tests/P1` 通过依赖注入获取 `ToolContract` 并以 JSON 输入调用，不启动网络传输。测试核对 Schema、项目隔离发现、按发现 ID 创建与局部更新、未指定属性保留、错误恢复提示、旧版本不覆盖，以及相同条件经工具与 HTTP API 返回完全一致的查询结果。4A 外部 MCP、CLI、令牌、审计与工作项全操作验证见 [P4A 验证记录](../quality/p4a-verification.md)。

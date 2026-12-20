@@ -2,7 +2,7 @@
 
 [路线图](roadmap.md) · [产品设计](../design/product.md)
 
-P1–P3 的 15 个工作包已归档，现行规格见 [OpenSpec 规格库](../../openspec/specs/)。P4 的 4 个提案暂缓实施。
+P1–P3 的 15 个工作包已归档，现行规格见 [OpenSpec 规格库](../../openspec/specs/)。4A 实现与验证已完成（见 [验证记录](../quality/p4a-verification.md)），其余 P4 提案暂缓实施。
 
 | 工作包与提案 | 需求 | 前置 | 设计与验收 |
 | --- | --- | --- | --- |

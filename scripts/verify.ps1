@@ -12,6 +12,7 @@ try {
     Step "P1 tests" { dotnet run --project tests/P1 }
     Step "P2 tests" { dotnet run --project tests/P2 }
     Step "P3 tests" { dotnet run --project tests/P3 }
+    Step "P4 tests" { dotnet run --project tests/P4 }
     Step "Build web" { pnpm --dir web build }
     Step "Smoke test" { pwsh -NoProfile -File ./tests/smoke.ps1 }
     Step "OpenSpec validation" { openspec validate --changes --strict }

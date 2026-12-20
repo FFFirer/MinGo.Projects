@@ -279,8 +279,10 @@ try
     }
     Console.WriteLine("PASS 1E filters, scope, pagination, SQLite index plans");
 
-    Check(ToolContract.Tools.Length==5 && ToolContract.Tools.All(t=>t.InputSchema["type"]!=null &&
-        t.OutputSchema["properties"]!["error"]!=null),"tool schemas");
+    var originalTools = new[] { "list_projects", "discover_fields", "query_items", "create_item", "set_field" };
+    Check(ToolContract.Tools.Length == 14 && originalTools.All(name => ToolContract.Tools.Any(t => t.Name == name)) &&
+        ToolContract.Tools.All(t => t.InputSchema["type"] != null && t.OutputSchema["properties"]!["error"] != null),
+        "tool schemas and preserved 1F tools");
     var list=(await Tool("list_projects",new {}))["result"]!["projects"]!.AsArray();
     Check(list.Count==3,"tool project list");
     var discoveredFields=new List<string>();
@@ -294,8 +296,8 @@ try
         var found=discovered["fields"]!.AsArray().Single(f=>f!["key"]!.ToString()=="status")!;
         Check(found["id"]!.ToString()==currentStatus["id"]!.ToString() &&
             JsonNode.DeepEquals(found["choices"],currentStatus["choices"]) &&
-            discovered["operations"]!.AsArray().Select(x=>x!.ToString())
-                .OrderBy(x=>x).SequenceEqual(new[]{"create_item","query_items","set_field"}),"dynamic tools");
+            discovered["operations"]!.AsArray().Select(x=>x!.ToString()).OrderBy(x=>x)
+                .SequenceEqual(ToolContract.WriteOperations.OrderBy(x=>x)),"dynamic tools");
         discoveredFields.Add(found["id"]!.ToString());
         discoveredChoices.AddRange(found["choices"]!.AsArray().Select(c=>c!["id"]!.ToString()));
         if(p["id"]!.ToString()==pid) devDiscovery=found;

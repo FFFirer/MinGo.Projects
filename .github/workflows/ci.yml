@@ -34,6 +34,8 @@ jobs:
         run: dotnet run --project tests/P2
       - name: P3 access, collaboration, live updates and self-hosting tests
         run: dotnet run --project tests/P3
+      - name: P4A agent access, MCP, CLI, audit and migration tests
+        run: dotnet run --project tests/P4
       - name: Build production frontend
         run: pnpm --dir web build
       - name: Smoke test

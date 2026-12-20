@@ -11,6 +11,7 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.FileProviders;
 using MinGo.Projects.Application;
 using MinGo.Projects.Infrastructure;
+using MinGo.Projects.Mcp;
 
 if (args.Contains("--backup") || args.Contains("--restore"))
 {
@@ -49,6 +50,9 @@ public static class ProjectsHost
         builder.Services.AddScoped<CurrentUser>();
         builder.Services.AddSingleton<ProjectEventBus>();
         builder.Services.AddScoped<Workspace>();
+        builder.Services.AddScoped<ToolRequestContext>();
+        builder.Services.AddScoped<ToolTokenAuthenticator>();
+        builder.Services.AddScoped<MinGo.Projects.Mcp.ToolAuditWriter>();
         builder.Services.AddScoped<MinGo.Projects.Mcp.ToolContract>();
         builder.Services.AddOpenApi();
         builder.Services.AddHealthChecks().AddCheck<ProjectsHealthCheck>("database");
@@ -102,14 +106,23 @@ public static class ProjectsHost
         app.Use(async (context, next) =>
         {
             var current = context.RequestServices.GetRequiredService<CurrentUser>();
-            if (context.User.Identity?.IsAuthenticated == true)
+            var isMcp = context.Request.Path.StartsWithSegments("/mcp");
+            var isApi = context.Request.Path.StartsWithSegments("/api");
+            if (isApi && context.Request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+            {
+                context.Response.StatusCode = 401;
+                await context.Response.WriteAsJsonAsync(new { code = "token_not_allowed", path = (string?)null });
+                return;
+            }
+            // MCP requests authenticate exclusively with a tool token inside /mcp; never map a cookie session there.
+            if (!isMcp && context.User.Identity?.IsAuthenticated == true)
             {
                 if (Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
                     current.UserId = userId;
                 current.Username = context.User.FindFirstValue(ClaimTypes.Name);
                 current.DisplayName = context.User.FindFirstValue("display_name");
             }
-            if (context.Request.Path.StartsWithSegments("/api") && !PublicApi(context.Request.Path))
+            if (isApi && !PublicApi(context.Request.Path))
             {
                 if (current.UserId == null)
                 {
@@ -156,6 +169,17 @@ public static class ProjectsHost
 
         app.MapPost("/api/users", async (NewUserRequest input, Workspace w) =>
             TypedResults.Created("/api/users", await w.CreateUser(input)));
+
+        var tokens = app.MapGroup("/api/tokens");
+        tokens.MapGet("/", (Guid? projectId, Workspace w) => w.ListToolTokens(projectId));
+        tokens.MapPost("/", async (NewToolTokenRequest input, Workspace w) =>
+        {
+            var issued = await w.IssueToolToken(input);
+            return TypedResults.Created($"/api/tokens/{issued.Id}", issued);
+        });
+        tokens.MapDelete("/{id:guid}", (Guid id, Workspace w) => w.RevokeToolToken(id));
+
+        app.MapMcp();
 
         app.MapHealthChecks("/health", new HealthCheckOptions
         {

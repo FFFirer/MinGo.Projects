@@ -9,6 +9,7 @@
 - P1 使用说明：[项目生命周期](docs/guides/project-lifecycle.md) · [工作项生命周期](docs/guides/work-item-lifecycle.md) · [字段定义](docs/guides/field-definitions.md) · [类型化字段读写](docs/guides/typed-field-values.md) · [统一查询](docs/guides/project-query.md) · [MCP 工具契约](docs/guides/mcp-contract.md)
 - P2 使用说明：[视图与导航](docs/guides/saved-views.md) · [表格与详情](docs/guides/table-editing.md) · [查询工具栏](docs/guides/query-toolbar.md) · [看板移动](docs/guides/board-moves.md) · [体验回归](docs/guides/experience-regression.md)
 - P3 使用说明：[身份与授权](docs/guides/project-access.md) · [协作记录](docs/guides/collaboration-history.md) · [多端一致性](docs/guides/live-updates.md) · [自托管发布](docs/guides/self-hosting.md)
+- P4 使用说明：[Agent 与 CLI 接入](docs/guides/agent-access.md) · [P4A 验证记录](docs/quality/p4a-verification.md)
 - [原始设计对话](https://chatgpt.com/share/6b25568c-997c-83ee-9e17-096d838fb68f)
 
 ## 运行本地原型
@@ -25,7 +26,7 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-打开 Vite 输出的本地地址。开发环境自动迁移 server/projects.db。首次打开会进入“初始化首位管理员”页面，创建首位 Owner 后存量项目自动归属该账户；之后登录即可使用。受保护 API 需要登录会话，写入仍需 `If-Match` 并返回 412/428 冲突保护，412 会附带当前工作项快照供冲突面板比较。公开 MCP 传输仍未开放。
+打开 Vite 输出的本地地址。开发环境自动迁移 server/projects.db。首次打开会进入“初始化首位管理员”页面，创建首位 Owner 后存量项目自动归属该账户；之后登录即可使用。受保护 API 需要登录会话，写入仍需 `If-Match` 并返回 412/428 冲突保护，412 会附带当前工作项快照供冲突面板比较。外部调用入口 `POST /mcp` 使用项目限定的个人工具令牌（在项目设置的“个人工具令牌”中通过浏览器会话签发/撤销，默认只读、明文仅展示一次）；令牌不用于浏览器 `/api`，详情与 CLI 用法见 [Agent 与 CLI 接入](docs/guides/agent-access.md)。
 
 新建项目时展开“自定义状态”，填入“选题，撰写，校对，上线”。表格默认入口支持快速添加、行内编辑、项目/字段/列/成员配置与右侧详情抽屉（含评论与活动时间线）；看板可按任意单选字段分列并通过拖动或键盘菜单移动；工具栏支持筛选、排序、保存视图、重置与分享链接。其他成员提交后可经 SSE 看到刷新提示；权限被移除时会话与项目访问关闭。
 
@@ -43,10 +44,11 @@ docker compose up -d --build
 dotnet run --project tests/P1
 dotnet run --project tests/P2
 dotnet run --project tests/P3
+dotnet run --project tests/P4
 pnpm --dir web build
 node tests/e2e/run.mjs
 ./tests/smoke.ps1
 openspec validate --all --strict
 ```
 
-`tests/P1` 覆盖数据核心、迁移升级与恢复、生命周期、并发版本、字段与选项回滚、类型化值、统一查询/游标分页及 MCP 进程内契约；`tests/P2` 覆盖视图迁移与保护、配置修复、看板移动与 Rank/冲突原子性；`tests/P3` 覆盖首位 Owner 初始化与登录注销、角色矩阵与最后 Owner 并发保护、User 字段、评论/父子/活动事务、SSE 授权与移除、412 当前快照、备份恢复/密钥持久化/健康检查/迁移门禁。`tests/e2e/run.mjs` 使用临时库启动真实 API 与生产前端，按可访问名称覆盖 P2/P3 浏览器流程（登录页、评论、冲突面板、实时同步、离线草稿等）。结果分别记录在 [P1](docs/quality/p1-verification.md)、[P2](docs/quality/p2-verification.md)、[P3](docs/quality/p3-verification.md) 验证记录。`tests/smoke.ps1` 使用独立进程验证初始化、默认状态、更新回读和项目隔离；前端构建包含 TypeScript 检查。CI 流水线定义在 `.github/workflows/ci.yml`。
+`tests/P1` 覆盖数据核心、迁移升级与恢复、生命周期、并发版本、字段与选项回滚、类型化值、统一查询/游标分页及 MCP 进程内契约；`tests/P2` 覆盖视图迁移与保护、配置修复、看板移动与 Rank/冲突原子性；`tests/P3` 覆盖首位 Owner 初始化与登录注销、角色矩阵与最后 Owner 并发保护、User 字段、评论/父子/活动事务、SSE 授权与移除、412 当前快照、备份恢复/密钥持久化/健康检查/迁移门禁。`tests/P4` 覆盖项目限定工具令牌签发/撤销与摘要存储、真实 MCP Streamable HTTP 与 Cookie 隔离、发现/执行权限交集（只读、降权、跨项目、移除、归档）、全部 14 个工作项协作/编辑/移动/归档工具、CLI 安全凭据输入/JSON/非零错误码、调用审计与日志脱敏，以及令牌/审计存储迁移与备份恢复。`tests/e2e/run.mjs` 使用临时库启动真实 API 与生产前端，按可访问名称覆盖 P2/P3 浏览器流程（登录页、评论、冲突面板、实时同步、离线草稿等）及 P4A 设置对话框中的令牌签发、一次性明文关闭与撤销。结果分别记录在 [P1](docs/quality/p1-verification.md)、[P2](docs/quality/p2-verification.md)、[P3](docs/quality/p3-verification.md)、[P4](docs/quality/p4a-verification.md) 验证记录。`tests/smoke.ps1` 使用独立进程验证初始化、默认状态、更新回读和项目隔离；前端构建包含 TypeScript 检查。CI 流水线定义在 `.github/workflows/ci.yml`。

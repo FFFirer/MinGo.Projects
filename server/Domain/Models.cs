@@ -128,3 +128,29 @@ public class ProjectView
     public int Position { get; set; }
     public DateTime CreatedAt { get; init; } = DateTime.UtcNow;
 }
+
+public class ToolToken
+{
+    public Guid Id { get; init; } = Guid.NewGuid();
+    public Guid UserId { get; init; }
+    public Guid ProjectId { get; init; }
+    public string Name { get; set; } = "";
+    public string Scope { get; set; } = "read";
+    /// <summary>SHA-256 digest of the issued plaintext token. Plaintext is never persisted.</summary>
+    public string TokenHash { get; init; } = "";
+    public DateTime CreatedAt { get; init; } = DateTime.UtcNow;
+    public DateTime? RevokedAt { get; set; }
+}
+
+public class ToolInvocation
+{
+    public Guid Id { get; init; } = Guid.NewGuid();
+    public Guid? UserId { get; set; }
+    public Guid? TokenId { get; set; }
+    public Guid? ProjectId { get; set; }
+    public string Tool { get; set; } = "";
+    public string Source { get; set; } = "unspecified";
+    public string Result { get; set; } = "ok";
+    public bool Success { get; set; }
+    public DateTime CreatedAt { get; init; } = DateTime.UtcNow;
+}
