@@ -1,6 +1,6 @@
-import { createSignal, onSettled, Show } from "solid-js"
+import { createSignal, Show } from "solid-js"
 import { Archive, ArchiveRestore, Plus, Save, Trash2, UserPlus, X, createElement } from "lucide"
-import { api, errorMessage, type Choice, type Field, type Member, type Project, type ToolToken, type ViewConfig } from "./api"
+import { api, errorMessage, type Choice, type Field, type Member, type Project, type ViewConfig } from "./api"
 import { FIELD_TYPES } from "./query"
 
 const TYPES = ["SingleSelect", "MultiSelect", "Text", "Number", "Boolean", "Date", "URL", "User"]
@@ -126,35 +126,6 @@ export function SettingsDialog(props: {
   const [fieldType, setFieldType] = createSignal("Text")
   const [choicesText, setChoicesText] = createSignal("")
   const [busy, setBusy] = createSignal(false)
-  const [tokens, setTokens] = createSignal<ToolToken[]>([])
-  const [tokenName, setTokenName] = createSignal("")
-  const [tokenScope, setTokenScope] = createSignal<"read" | "write">("read")
-  const [issuedToken, setIssuedToken] = createSignal("")
-
-  async function refreshTokens() {
-    try { setTokens(await api.listTokens(props.project.id)) }
-    catch (e) { props.onError(errorMessage(e)) }
-  }
-
-  async function createToken() {
-    setBusy(true)
-    try {
-      const issued = await api.createToken(props.project.id, tokenScope(), tokenName().trim())
-      setIssuedToken(issued.token)
-      setTokenName("")
-      await refreshTokens()
-    } catch (e) { props.onError(errorMessage(e)) }
-    finally { setBusy(false) }
-  }
-
-  async function revokeToken(id: string) {
-    try {
-      await api.revokeToken(id)
-      await refreshTokens()
-    } catch (e) { props.onError(errorMessage(e)) }
-  }
-
-  onSettled(() => { void refreshTokens() })
 
   async function refreshProject() {
     const fresh = await api.getProject(props.project.id)
@@ -320,42 +291,6 @@ export function SettingsDialog(props: {
             onClick={() => void addField()}>{createElement(Plus)}添加字段</button>
         </section>
 
-        <section class="settings-section" aria-label="个人工具令牌">
-          <h3>个人工具令牌</h3>
-          <p class="hint">令牌仅限当前项目，默认只读；明文只在签发时展示一次。外部 Agent 通过 <code>/mcp</code> 使用令牌。</p>
-          <div class="row-actions">
-            <input class="grow" aria-label="令牌名称" placeholder="例如：交付机器人"
-              value={tokenName()} onInput={e => setTokenName(e.currentTarget.value)} />
-            <select aria-label="令牌范围" value={tokenScope()}
-              onChange={e => setTokenScope(e.currentTarget.value as "read" | "write")}>
-              <option value="read">只读</option>
-              <option value="write">读写</option>
-            </select>
-            <button type="button" class="btn btn-primary" aria-label="签发工具令牌"
-              disabled={busy()} onClick={() => void createToken()}>
-              {createElement(Plus)}签发令牌
-            </button>
-          </div>
-          <Show when={issuedToken()}>
-            <div class="banner-error" role="status" aria-label="工具令牌明文">
-              <span>仅显示一次，请立即保存：<code>{issuedToken()}</code></span>
-              <button type="button" class="btn" onClick={() => setIssuedToken("")}>我已保存</button>
-            </div>
-          </Show>
-          <div class="member-list">
-            {tokens().map(token => <div class="member-row" data-token-id={token.id}>
-              <span class="grow">
-                {token.name} <small>{token.prefix}… · {token.scope === "write" ? "读写" : "只读"}{token.revokedAt ? " · 已撤销" : ""}</small>
-              </span>
-              <Show when={!token.revokedAt}>
-                <button type="button" class="icon-btn" aria-label={`撤销令牌 ${token.name}`}
-                  title="撤销令牌" onClick={() => void revokeToken(token.id)}>
-                  {createElement(Trash2)}
-                </button>
-              </Show>
-            </div>)}
-          </div>
-        </section>
 
         <section class="settings-section">
           <h3>字段与选项</h3>

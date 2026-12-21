@@ -1,11 +1,12 @@
 import { createEffect, createSignal, Show } from "solid-js"
-import { Eye, Pencil, Plus, createElement } from "lucide"
+import { Pencil, Plus, createElement } from "lucide"
 import { api, ApiError, errorMessage, type Field, type Item, type Member, type Project, type ViewConfig } from "./api"
 import { displayFieldValue, fieldValue } from "./query"
 
 type Editing = { itemId: string; column: string; draft: string | string[]; version: number }
 
 export function TableView(props: {
+  canWrite: boolean
   project: Project
   config: ViewConfig
   members: Member[]
@@ -230,20 +231,10 @@ export function TableView(props: {
   }
 
   return <div class="table-view">
-    <form class="quick-add-form" onSubmit={e => void addItem(e)}>
-      <label class="quick-add">
-        {createElement(Plus)}
-        <input ref={addInput} aria-label="快速添加工作项" placeholder="输入标题按 Enter 添加"
-          maxlength="200" disabled={adding()} />
-      </label>
-      <button type="submit" class="btn btn-primary" aria-label="添加工作项" disabled={adding()}>添加</button>
-      <Show when={addError()}><span class="inline-error" role="alert">{addError()}</span></Show>
-    </form>
-
     <Show when={props.items.length > 0} fallback={
       <Show when={!props.loading}>
         <div class="empty-state">
-          <p>{props.hasActiveFilter() ? "没有匹配的工作项。" : "还没有工作项，先添加第一条。"}</p>
+          <p>{props.hasActiveFilter() ? "没有匹配的工作项。" : "暂无工作项"}</p>
           <Show when={props.hasActiveFilter()}>
             <button type="button" class="btn" onClick={() => props.onReset()}>重置筛选</button>
           </Show>
@@ -255,7 +246,6 @@ export function TableView(props: {
           <colgroup>
             <col style={{ width: "280px" }} />
             {visibleColumns().map(column => <col style={{ width: `${column.width}px` }} />)}
-            <col style={{ width: "88px" }} />
           </colgroup>
           <thead>
             <tr>
@@ -264,7 +254,6 @@ export function TableView(props: {
                 const field = () => props.project.fields.find(f => f.id === column.fieldId)!
                 return <th>{field().name}</th>
               })}
-              <th>操作</th>
             </tr>
           </thead>
           <tbody>
@@ -273,10 +262,10 @@ export function TableView(props: {
                 <Show when={editing()?.itemId === item.id && editing()?.column === "title"}
                   fallback={<div class="title-cell">
                     <span class="item-number">#{item.number}</span>
-                    <button type="button" class="title-button"
+                    <button type="button" class="title-button" aria-label={`打开 ${item.title} 详情`}
                       onClick={e => props.onOpenDetail(item, e.currentTarget)}>{item.title}</button>
-                    <button type="button" class="icon-btn" aria-label={`编辑标题 ${item.title}`}
-                      title="编辑标题" onClick={() => startEdit(item, "title")}>{createElement(Pencil)}</button>
+                    <Show when={props.canWrite}><button type="button" class="icon-btn" aria-label={`编辑标题 ${item.title}`}
+                      title="编辑标题" onClick={() => startEdit(item, "title")}>{createElement(Pencil)}</button></Show>
                   </div>}>
                   {editor(item, "title")}
                 </Show>
@@ -289,10 +278,10 @@ export function TableView(props: {
                 const value = () => fieldValue(item, column.fieldId)
                 return <td data-cell={`${item.id}:${column.fieldId}`}>
                   <Show when={editing()?.itemId === item.id && editing()?.column === column.fieldId}
-                    fallback={<button type="button" class="cell-value"
+                    fallback={<button type="button" class="cell-value" disabled={!props.canWrite} data-kind={field().type}
                       aria-label={`编辑 ${item.title} 的 ${field().name}`}
                       onClick={() => startEdit(item, column.fieldId, field())}>
-                      {displayFieldValue(field(), value(), props.members)}
+                      <span>{displayFieldValue(field(), value(), props.members)}</span>
                     </button>}>
                     {editor(item, column.fieldId, field())}
                   </Show>
@@ -301,12 +290,6 @@ export function TableView(props: {
                   </Show>
                 </td>
               })}
-              <td>
-                <button type="button" class="icon-btn" aria-label={`打开 ${item.title} 详情`}
-                  title="打开详情" onClick={e => props.onOpenDetail(item, e.currentTarget)}>
-                  {createElement(Eye)}
-                </button>
-              </td>
             </tr>)}
           </tbody>
         </table>
@@ -318,6 +301,16 @@ export function TableView(props: {
           </button>
         </div>
       </Show>
+    </Show>
+    <Show when={props.canWrite && !props.config.archived}>
+      <form class="quick-add-form" onSubmit={e => void addItem(e)}>
+        <div class="quick-add">
+          <button class="icon-btn" type="submit" aria-label="添加工作项" disabled={adding()}>{createElement(Plus)}</button>
+          <input ref={addInput} aria-label="快速添加工作项" placeholder="输入标题按 Enter 添加"
+            maxlength="200" disabled={adding()} />
+        </div>
+        <Show when={addError()}><span class="inline-error" role="alert">{addError()}</span></Show>
+      </form>
     </Show>
   </div>
 }

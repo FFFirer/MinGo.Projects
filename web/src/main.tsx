@@ -1,3 +1,4 @@
+import { AdminPage } from "./AdminPage"
 import { render } from "@solidjs/web"
 import { createRouter } from "@solidjs/router"
 import "./style.css"
@@ -6,6 +7,7 @@ import { AuthGate } from "./Auth"
 
 const Router = createRouter({
   routes: [
+    { path: "/admin/:projectId?", component: AdminPage },
     { path: "/", component: HomePage },
     { path: "/projects/:projectId", component: ProjectRedirectPage },
     { path: "/projects/:projectId/views/:viewId/:itemId?", component: WorkspacePage },

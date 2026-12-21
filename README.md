@@ -21,7 +21,7 @@ pnpm --dir web install --frozen-lockfile
 dotnet run --project server
 ```
 
-本地端口固定：后端 `http://127.0.0.1:5088`，前端 `http://127.0.0.1:5173`，浏览器打开前端地址即可，Vite 负责把 `/api` 代理到后端。代理必须保留浏览器的 Host 头（`changeOrigin: false`），否则后端会把 `/api` 写请求判为跨源并返回 403 `invalid_origin`（界面提示“请求来源无效。”）。端口被占用时不做静默顺延：先在 PowerShell 设置 `$env:MINGO_API_URL = "http://127.0.0.1:5090"`，再用 `dotnet run --project server -- --urls http://127.0.0.1:5090` 启动。如需手动启动前端，给后端传入 `--Vite:Server:AutoRun=false`。开发环境自动迁移 server/projects.db。首次打开会进入“初始化首位管理员”页面，创建首位 Owner 后存量项目自动归属该账户；之后登录即可使用。受保护 API 需要登录会话，写入仍需 `If-Match` 并返回 412/428 冲突保护，412 会附带当前工作项快照供冲突面板比较。外部调用入口 `POST /mcp` 使用项目限定的个人工具令牌（在项目设置的“个人工具令牌”中通过浏览器会话签发/撤销，默认只读、明文仅展示一次）；令牌不用于浏览器 `/api`，详情与 CLI 用法见 [Agent 与 CLI 接入](docs/guides/agent-access.md)。
+本地端口固定：后端 `http://127.0.0.1:5088`，前端 `http://127.0.0.1:5173`，浏览器打开前端地址即可，Vite 负责把 `/api` 代理到后端。代理必须保留浏览器的 Host 头（`changeOrigin: false`），否则后端会把 `/api` 写请求判为跨源并返回 403 `invalid_origin`（界面提示“请求来源无效。”）。端口被占用时不做静默顺延：先在 PowerShell 设置 `$env:MINGO_API_URL = "http://127.0.0.1:5090"`，再用 `dotnet run --project server -- --urls http://127.0.0.1:5090` 启动。如需手动启动前端，给后端传入 `--Vite:Server:AutoRun=false`。开发环境自动迁移 server/projects.db。首次打开会进入“初始化首位管理员”页面，创建首位 Owner 后存量项目自动归属该账户；之后登录即可使用。受保护 API 需要登录会话，写入仍需 `If-Match` 并返回 412/428 冲突保护，412 会附带当前工作项快照供冲突面板比较。外部调用入口 `POST /mcp` 使用项目限定的个人工具令牌（在后台管理的“个人工具令牌”中通过浏览器会话签发/撤销，默认只读、明文仅展示一次）；令牌不用于浏览器 `/api`，详情与 CLI 用法见 [Agent 与 CLI 接入](docs/guides/agent-access.md)。
 
 新建项目时展开“自定义状态”，填入“选题，撰写，校对，上线”。表格默认入口支持快速添加、行内编辑、项目/字段/列/成员配置与右侧详情抽屉（含评论与活动时间线）；看板可按任意单选字段分列并通过拖动或键盘菜单移动；工具栏支持筛选、排序、保存视图、重置与分享链接。其他成员提交后可经 SSE 看到刷新提示；权限被移除时会话与项目访问关闭。
 

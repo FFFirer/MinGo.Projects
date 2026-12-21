@@ -99,18 +99,21 @@ export function Toolbar(props: {
       <nav class="view-tabs" aria-label="视图标签">
         {props.views.map(view => <a href={viewPath(view.id)} class="view-tab"
           aria-current={view.id === props.currentView.id ? "page" : undefined}
-          data-view-id={view.id}>{view.name}</a>)}
+          data-view-id={view.id}>{createElement(view.config.layout === "board" ? Columns3 : Table2)}{view.name}</a>)}
       </nav>
-      <button type="button" class="icon-btn" aria-label="视图菜单" title="视图操作"
+      <button type="button" class="icon-btn" aria-label="视图菜单" title="新建或管理视图"
         aria-expanded={menuOpen() ? "true" : "false"} onClick={() => {
           if (!menuOpen()) setRenameName(props.currentView.name)
           setMenuOpen(v => !v)
         }}>{createElement(Plus)}</button>
       <div class="view-actions">
-        <button type="button" class="btn btn-primary" disabled={!props.dirty}
+        <Show when={props.dirty}>
+          <span class="sr-only">未保存</span>
+          <button type="button" class="btn btn-primary"
           onClick={() => void save()}>{createElement(Save)}保存视图</button>
-        <button type="button" class="btn" disabled={!props.dirty}
+          <button type="button" class="btn"
           onClick={() => props.onReset()}>{createElement(RotateCcw)}重置</button>
+        </Show>
         <button type="button" class="btn" onClick={() => setShareOpen(v => !v)}
           aria-expanded={shareOpen() ? "true" : "false"}>{createElement(Share2)}分享</button>
         <button type="button" class="icon-btn" aria-label="项目设置" title="项目设置"
@@ -122,6 +125,15 @@ export function Toolbar(props: {
 
     <Show when={menuOpen()}>
       <div class="popover view-menu" role="menu" aria-label="视图操作">
+        <div class="layout-switch" role="group" aria-label="布局">
+          <button type="button" aria-label="表格布局" aria-pressed={props.config.layout === "table" ? "true" : "false"}
+            onClick={() => setConfig({ layout: "table" }, true)}>{createElement(Table2)}表格</button>
+          <button type="button" aria-label="看板布局" aria-pressed={props.config.layout === "board" ? "true" : "false"}
+            onClick={() => setConfig({
+                layout: "board",
+                groupBy: props.config.groupBy || groupable()[0]?.id || null
+            }, true)}>{createElement(Columns3)}看板</button>
+        </div>
         <div class="popover-row">
           <input aria-label="新视图名称" placeholder="新视图名称" value={newViewName()}
             onInput={e => setNewViewName(e.currentTarget.value)} />
@@ -160,15 +172,6 @@ export function Toolbar(props: {
     </Show>
 
     <div class="query-bar">
-      <div class="layout-switch" role="group" aria-label="布局">
-        <button type="button" aria-label="表格布局" aria-pressed={props.config.layout === "table" ? "true" : "false"}
-          onClick={() => setConfig({ layout: "table" }, true)}>{createElement(Table2)}表格</button>
-        <button type="button" aria-label="看板布局" aria-pressed={props.config.layout === "board" ? "true" : "false"}
-          onClick={() => setConfig({
-            layout: "board",
-            groupBy: props.config.groupBy || groupable()[0]?.id || null
-          }, true)}>{createElement(Columns3)}看板</button>
-      </div>
       <label class="search-box">{createElement(Search)}
         <input aria-label="搜索工作项" placeholder="搜索工作项" value={props.config.search ?? ""}
           onInput={e => setConfig({ search: e.currentTarget.value })} />
@@ -180,11 +183,13 @@ export function Toolbar(props: {
         <option value="">手动排序</option>
         {sortable().map(f => <option value={f.id}>按 {f.name}</option>)}
       </select>
+      <Show when={props.config.sortBy}>
       <button type="button" class="btn" aria-label="切换排序方向"
         disabled={!props.config.sortBy}
         onClick={() => setConfig({ descending: !props.config.descending }, true)}>
         {createElement(ArrowUpDown)}{props.config.descending ? "降序" : "升序"}
       </button>
+      </Show>
       <Show when={props.config.layout === "board"}>
         <select aria-label="分组字段" value={props.config.groupBy ?? ""}
           onChange={e => setConfig({ groupBy: e.currentTarget.value || null })}>
@@ -200,7 +205,7 @@ export function Toolbar(props: {
         <span class="badge">归档查询</span>
       </Show>
       <Show when={props.loading}><span class="hint" role="status">加载中…</span></Show>
-      <Show when={props.dirty}><span class="dirty-dot">未保存</span></Show>
+
     </div>
 
     <Show when={filterOpen()}>

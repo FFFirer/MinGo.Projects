@@ -40,7 +40,7 @@ export function HomePage() {
       <div class="project-cards">
         {projects().map(p => <a class="project-card" href={`/projects/${p.id}`}>
           <strong>{p.name}</strong>
-          <span>{p.description || "暂无描述"}</span>
+          {p.description && <span>{p.description}</span>}
         </a>)}
       </div>
     </main>
@@ -638,7 +638,7 @@ export function WorkspacePage() {
         <header class="workspace-head">
           <div>
             <h1>{project()!.name}</h1>
-            <small>{project()!.description || "暂无描述"}{project()!.archivedAt ? " · 已归档" : ""}</small>
+            <small>{project()!.description}{project()!.archivedAt ? " · 已归档" : ""}</small>
           </div>
           <Show when={liveState()}>
             <small class="live-status" role="status">{liveState()}</small>
@@ -672,7 +672,7 @@ export function WorkspacePage() {
               onLoadMore={choice => void loadMore(choice)}
               onReset={resetDraft} hasActiveFilter={hasActiveFilter} />
           }>
-            <TableView project={project()!} config={config()!} members={members()} items={tableItems()}
+            <TableView canWrite={canWrite()} project={project()!} config={config()!} members={members()} items={tableItems()}
               total={groups().reduce((sum, group) => sum + group.total, 0)}
               hasMore={groups().some(group => !!group.next)}
               loading={loading()} onItemChanged={itemChanged}

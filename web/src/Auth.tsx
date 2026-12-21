@@ -1,3 +1,4 @@
+import { applyLayout, readLayout } from "./layout"
 import { createContext, createSignal, onSettled, Show, useContext } from "solid-js"
 import { LogIn, ShieldCheck, createElement } from "lucide"
 import { api, errorMessage, type User } from "./api"
@@ -41,6 +42,7 @@ export function AuthGate(props: { children: any }) {
     try {
       const status = await api.authStatus()
       setInitialized(status.initialized)
+      if (status.user) applyLayout(readLayout(status.user.id))
       setUser(status.user)
     } catch (e) {
       setError(errorMessage(e))
@@ -58,6 +60,7 @@ export function AuthGate(props: { children: any }) {
         ? await api.login({ username: username(), password: password() })
         : await api.setup({ username: username(), displayName: displayName() || username(), password: password() })
       setInitialized(true)
+      applyLayout(readLayout(saved.id))
       setUser(saved)
       setPassword("")
     } catch (err) {

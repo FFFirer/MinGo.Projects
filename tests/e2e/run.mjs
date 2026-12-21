@@ -266,7 +266,7 @@ async function scenarioViews(page) {
   check(queries === 0, "no query request while view needs repair")
   await page.getByLabel("替换字段 filter.fieldId").selectOption(labelB.id)
   await page.getByLabel("替换并恢复 filter.fieldId").click()
-  await page.getByRole("button", { name: "Alpha", exact: true }).waitFor()
+  await page.getByRole("button", { name: "打开 Alpha 详情", exact: true }).waitFor()
   await page.getByText("视图配置待修复").waitFor({ state: "detached" })
   await waitFor(async () => queries > 0, "query resumes after repair")
   check((await rowIds(page)).length === 1 && (await rowIds(page))[0] === item.id, "repaired filter returns matching item")
@@ -297,7 +297,7 @@ async function scenarioTable(page) {
   page.on("request", onRequest)
   await page.getByLabel("快速添加工作项").fill("唯一任务")
   await page.getByLabel("快速添加工作项").press("Enter")
-  await page.getByRole("button", { name: "唯一任务", exact: true }).waitFor()
+  await page.getByRole("button", { name: "打开 唯一任务 详情", exact: true }).waitFor()
   await waitRows(page, 1)
   await page.waitForTimeout(100)
   check(creates === 1, "Enter creates exactly one item")
@@ -310,17 +310,19 @@ async function scenarioTable(page) {
   check((await page.getByRole("button", { name: "编辑 唯一任务 的 状态" }).innerText()) === "Todo", "Escape keeps old value")
   check(fieldWrites === 0, "Escape sends no update request")
 
-  await page.getByRole("button", { name: "项目设置" }).click()
+  await page.getByRole("link", { name: "后台管理" }).click()
   await page.getByLabel("令牌名称").fill("E2E")
+  check(await page.getByLabel("所属项目").inputValue() === project.id, "token targets current project")
   check(await page.getByLabel("令牌范围").inputValue() === "read", "tokens default to read-only")
   await page.getByRole("button", { name: "签发工具令牌" }).click()
   await page.getByRole("button", { name: "我已保存" }).click()
-  await page.getByRole("button", { name: "关闭项目设置" }).click()
-  await page.getByRole("button", { name: "项目设置" }).click()
+  await page.reload()
   await page.getByRole("button", { name: "撤销令牌 E2E" }).click()
   await page.locator("[data-token-id]").filter({ hasText: "已撤销" }).waitFor()
   check(await page.getByText("仅显示一次", { exact: false }).count() === 0, "token secret not redisplayed")
   console.log("PASS 4A issue, dismiss, reopen and revoke a personal token")
+  await page.getByRole("link", { name: "返回项目" }).click()
+  await page.getByRole("button", { name: "项目设置" }).click()
   await page.getByLabel("新字段名称").fill("估算")
   await page.getByLabel("新字段类型").selectOption("Number")
   await page.getByRole("button", { name: "添加字段" }).click()
@@ -345,7 +347,7 @@ async function scenarioTable(page) {
   check(savedItem.values.some(v => v.fieldId === estimateField.id && v.value === 42 && typeof v.value === "number"),
     "number value persisted as number")
   await page.reload({ waitUntil: "load" })
-  await page.getByRole("button", { name: "唯一任务", exact: true }).waitFor()
+  await page.getByRole("button", { name: "打开 唯一任务 详情", exact: true }).waitFor()
   await waitFor(async () => (await page.getByRole("button", { name: "编辑 唯一任务 的 估算" }).innerText()) === "42",
     "number value survives reload")
 
@@ -362,7 +364,7 @@ async function scenarioTable(page) {
   check(savedView.config.columns[0].fieldId === estimateField.id && savedView.config.columns[0].visible === false &&
     savedView.config.columns.find(c => c.fieldId === status.id).width === 210, "column config saved")
   await page.reload({ waitUntil: "load" })
-  await page.getByRole("button", { name: "唯一任务", exact: true }).waitFor()
+  await page.getByRole("button", { name: "打开 唯一任务 详情", exact: true }).waitFor()
   check(await page.getByRole("columnheader", { name: "估算" }).count() === 0, "hidden column omitted from table")
 
   // XSS-safe Markdown, filter/scroll/focus preservation.
@@ -457,7 +459,9 @@ async function scenarioToolbar(page) {
   const tableIds = (await rowIds(page)).sort()
   const tableRequest = captured.at(-1)
   captured = []
+  await page.getByRole("button", { name: "视图菜单" }).click()
   await page.getByRole("button", { name: "看板布局" }).click()
+  await page.getByRole("button", { name: "关闭视图菜单" }).click()
   await page.locator(".board-column").first().waitFor()
   await waitFor(async () => (await boardIds(page)).length === 1, "board shows same item")
   const boardIdsList = (await boardIds(page)).sort()
@@ -477,7 +481,9 @@ async function scenarioToolbar(page) {
   check(JSON.stringify(directIds) === JSON.stringify(tableIds), "API query matches board/table IDs")
 
   // Save, temporary edit, reset, share link; save copy through view menu.
+  await page.getByRole("button", { name: "视图菜单" }).click()
   await page.getByRole("button", { name: "表格布局" }).click()
+  await page.getByRole("button", { name: "关闭视图菜单" }).click()
   await waitFor(async () => (await rowIds(page)).length === 1, "table layout restored before save")
   await page.getByRole("button", { name: "保存视图" }).click()
   await page.getByText("未保存").waitFor({ state: "detached" })
@@ -735,7 +741,9 @@ async function scenarioRegression(page) {
   await page.getByLabel("搜索工作项").fill("任务")
   await waitFor(async () => (await rowIds(page)).length === 4, "parity table rows")
   const parityTableIds = (await rowIds(page)).sort()
+  await page.getByRole("button", { name: "视图菜单" }).click()
   await page.getByRole("button", { name: "看板布局" }).click()
+  await page.getByRole("button", { name: "关闭视图菜单" }).click()
   await waitFor(async () => (await boardIds(page)).length === 4, "parity board cards")
   const parityStatusIds = (await boardIds(page)).sort()
   check(JSON.stringify(parityTableIds) === JSON.stringify(parityStatusIds), "table and status board sets match")
@@ -749,7 +757,9 @@ async function scenarioRegression(page) {
 
   // Narrow viewport: no overflow, empty filter reset, keyboard detail focus restore.
   await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole("button", { name: "视图菜单" }).click()
   await page.getByRole("button", { name: "表格布局" }).click()
+  await page.getByRole("button", { name: "关闭视图菜单" }).click()
   await page.getByLabel("搜索工作项").fill("不存在的条件")
   await waitFor(async () => (await page.locator(".empty-state").count()) === 1, "narrow empty state")
   check(await page.getByRole("button", { name: "重置筛选" }).isVisible(), "empty state offers reset")
@@ -834,6 +844,7 @@ async function scenarioP3(page) {
   await editorPage.getByLabel("发表评论").fill("来自 Editor 的评论")
   await editorPage.getByRole("button", { name: "发表评论" }).click()
   await editorPage.getByText("来自 Editor 的评论", { exact: true }).first().waitFor()
+  await editorPage.getByText(/活动记录（/).click()
   check((await editorPage.getByRole("region", { name: "评论" }).innerText()).includes("Editor"), "comment shows author")
   check((await editorPage.getByRole("region", { name: "活动" }).innerText()).includes("发表评论"), "activity timeline shows comment")
 
@@ -870,7 +881,7 @@ async function scenarioP3(page) {
   // Committed edits trigger an SSE refresh in the other window.
   const current = await api("GET", `/${pid}/items/${item.id}`)
   await api("PATCH", `/${pid}/items/${item.id}`, { title: "实时标题" }, current.version)
-  await page.getByRole("button", { name: "实时标题", exact: true }).waitFor({ timeout: 8000 })
+  await page.getByRole("button", { name: "打开 实时标题 详情", exact: true }).waitFor({ timeout: 8000 })
 
   // Offline period: server changes while a local inline draft exists; reconnect syncs data and keeps draft.
   await page.getByRole("button", { name: "编辑标题 实时标题" }).click()
@@ -884,7 +895,7 @@ async function scenarioP3(page) {
     "reconnect refreshes server state", 12000)
   check((await titleEditor.inputValue()) === "本地未提交", "local draft preserved during reconnect")
   await titleEditor.press("Escape")
-  await page.getByRole("button", { name: "实时标题", exact: true }).waitFor()
+  await page.getByRole("button", { name: "打开 实时标题 详情", exact: true }).waitFor()
   check((await api("GET", `/${pid}/items/${item.id}`)).title === "实时标题", "discarded draft not saved")
 
   // Removing a connected viewer closes their stream and removes project access in the UI.
@@ -905,11 +916,42 @@ async function scenarioP3(page) {
   console.log("PASS 3A-3C login UI, comments/activity, conflict panel, SSE live sync, offline draft, member removal")
 }
 
+async function scenarioShell(page) {
+  await page.goto(webBase)
+  const create = page.getByRole("button", { name: "新建项目" })
+  await create.click()
+  const dialog = page.getByRole("dialog", { name: "新建项目" })
+  await dialog.getByLabel("新建项目名称").fill("取消草稿")
+  await page.keyboard.press("Escape")
+  await dialog.waitFor({ state: "hidden" })
+  await create.click()
+  check(await dialog.getByLabel("新建项目名称").inputValue() === "", "cancel clears project draft")
+  await dialog.getByLabel("新建项目名称").fill("布局测试")
+  await dialog.getByText("自定义状态").click()
+  await dialog.getByLabel("状态列表").fill("准备，发布")
+  await dialog.getByRole("button", { name: "创建项目" }).click()
+  await page.getByRole("heading", { name: "布局测试" }).waitFor()
+  const bar = await page.locator(".user-bar").boundingBox()
+  check(Math.abs(bar.y + bar.height - page.viewportSize().height) < 32, "account at sidebar bottom")
+  await page.getByRole("link", { name: "后台管理" }).click()
+  await page.getByLabel("加宽项目侧栏").check()
+  await page.reload()
+  await page.getByLabel("加宽项目侧栏").waitFor()
+  check(await page.getByLabel("加宽项目侧栏").isChecked(), "layout survives reload")
+  await page.getByRole("link", { name: "返回项目" }).click()
+  await page.getByLabel("快速添加工作项").fill("检查状态")
+  await page.getByLabel("快速添加工作项").press("Enter")
+  await page.getByRole("button", { name: "编辑 检查状态 的 状态" }).filter({ hasText: "准备" }).waitFor()
+  check((await page.locator(".sidebar").boundingBox()).width === 280, "wide sidebar applied")
+  console.log("PASS sidebar, project modal, custom status and layout persistence")
+}
+
 async function main() {
   await setup()
   const page = await context.newPage()
   trackPage(page)
   try {
+    await scenarioShell(page)
     await scenarioViews(page)
     await scenarioTable(page)
     await scenarioToolbar(page)

@@ -155,7 +155,10 @@ export function DetailDrawer(props: {
   function displayActivityValue(activity: Activity, value: unknown): string {
     if (value === null || value === undefined) return "未设置"
     const field = activity.fieldId ? props.project.fields.find(f => f.id === activity.fieldId) : undefined
-    if (field) return displayFieldValue(field, value, props.members)
+    if (field && typeof value === "object" && "choiceId" in value) {
+      return displayFieldValue(field, value.choiceId, props.members)
+    }
+    if (field && (typeof value !== "object" || Array.isArray(value))) return displayFieldValue(field, value, props.members)
     if (Array.isArray(value)) return value.map(String).join("、")
     if (typeof value === "object") return JSON.stringify(value)
     return String(value)
@@ -171,7 +174,7 @@ export function DetailDrawer(props: {
       onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); props.onClose() } }}>
       <header class="drawer-head">
         <div>
-          <small>#{props.item.number} · {props.item.isArchived ? "已归档" : "活动"}</small>
+          <small>#{props.item.number}{props.item.isArchived ? " · 已归档" : ""}</small>
           <h2>{props.item.title}</h2>
         </div>
         <button ref={closeRef} type="button" class="icon-btn" aria-label="关闭详情"
@@ -226,7 +229,9 @@ export function DetailDrawer(props: {
       </Show>
       <Show when={!editing()}>
         <div class="drawer-body">
-          <div class="markdown" aria-label="正文预览" innerHTML={renderMarkdown(props.item.body || "暂无正文")} />
+          <Show when={props.item.body}>
+            <div class="markdown" aria-label="正文预览" innerHTML={renderMarkdown(props.item.body!)} />
+          </Show>
           <section class="drawer-values">
             {props.project.fields.filter(f => !f.disabled).map(f => <div class="drawer-value">
               <dt>{f.name}</dt>
@@ -266,7 +271,7 @@ export function DetailDrawer(props: {
           </section>
 
           <section class="thread-section" aria-label="活动">
-            <h3>活动</h3>
+            <details><summary>活动记录（{activities().length}）</summary>
             <Show when={activities().length > 0} fallback={<p class="hint">还没有活动记录。</p>}>
               <ol class="activity-list">
                 {activities().map(activity => <li class="activity-item" data-activity-type={activity.type}>
@@ -284,6 +289,7 @@ export function DetailDrawer(props: {
                 </li>)}
               </ol>
             </Show>
+            </details>
           </section>
         </div>
       </Show>
