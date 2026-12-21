@@ -12,6 +12,7 @@ using Microsoft.Extensions.FileProviders;
 using MinGo.Projects.Application;
 using MinGo.Projects.Infrastructure;
 using MinGo.Projects.Mcp;
+using Vite.AspNetCore;
 
 if (args.Contains("--backup") || args.Contains("--restore"))
 {
@@ -68,6 +69,9 @@ public static class ProjectsHost
             o.Events.OnRedirectToAccessDenied = ctx => { ctx.Response.StatusCode = 403; return Task.CompletedTask; };
         });
         builder.Services.AddAuthorization();
+        if (builder.Environment.IsDevelopment())
+            builder.Services.AddViteServices();
+
         var app = builder.Build();
 
         if (app.Environment.IsDevelopment())
@@ -76,6 +80,9 @@ public static class ProjectsHost
             scope.ServiceProvider.GetRequiredService<ProjectsDb>().Database.Migrate();
             scope.ServiceProvider.GetRequiredService<Workspace>().EnsureDefaultViews().GetAwaiter().GetResult();
             app.MapOpenApi();
+            app.UseViteDevelopmentServer(false);
+            // Resolving the status triggers AutoRun before the first HTTP request.
+            _ = app.Services.GetRequiredService<IViteDevServerStatus>();
         }
 
         app.Use(async (context, next) =>

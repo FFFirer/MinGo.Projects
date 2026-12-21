@@ -6,6 +6,7 @@
     <RootNamespace>MinGo.Projects</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Vite.AspNetCore" Version="2.4.1" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.16" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16" PrivateAssets="all" />
