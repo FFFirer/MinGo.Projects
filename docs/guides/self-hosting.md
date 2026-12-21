@@ -47,7 +47,7 @@ dotnet Projects.dll --restore /data/backups/before-upgrade.db /restore/projects.
 本地构建后也可使用 `scripts/backup.ps1` 与 `scripts/restore.ps1`；容器中可执行：
 
 ```powershell
-docker compose run --rm app dotnet Projects.dll --backup /data/projects.db /data/backups/before-upgrade.db
+docker compose run --rm app --backup /data/projects.db /data/backups/before-upgrade.db
 ```
 
 恢复与版本回退步骤：
@@ -66,11 +66,22 @@ docker compose run --rm app dotnet Projects.dll --backup /data/projects.db /data
 
 1. `pnpm --dir web install --frozen-lockfile`（锁文件不一致立即失败）
 2. .NET restore/build
-3. `tests/P1`、`tests/P2`、`tests/P3`
+3. `tests/P1`、`tests/P2`、`tests/P3`、`tests/P4`
 4. `pnpm --dir web build`
 5. `./tests/smoke.ps1`
 
-`image` 作业通过 `needs: verify` 依赖全部检查，任一步失败不会构建可发布镜像；`publish` 作业再依赖 `image` 且仅在 `v*` 标签触发，失败版本不会推送。本仓库的 `scripts/verify.ps1` 提供同样的本地顺序门禁（遇到非零退出码立即停止）。
+PR、`main` 或 `master` 分支推送、`v*` 标签推送和手动运行都会先执行 `verify`。通过后，`image` 作业使用 Dockerfile 构建单镜像，并启动容器验证数据库迁移、健康检查、首页、前端静态资源、SPA 子路径和 API。
+
+推送 `v*` 标签时，`publish` 作业使用 `GITHUB_TOKEN` 将通过容器检查的同一镜像推送到 `ghcr.io/<owner>/mingo-projects:<tag>`，例如 `ghcr.io/<owner>/mingo-projects:v1.2.3`。
+
+通过 Compose 部署已发布版本，先将 `<owner>` 替换为小写的 GitHub 用户名或组织名：
+
+```powershell
+$env:MINGO_IMAGE = 'ghcr.io/<owner>/mingo-projects:v1.2.3'
+docker compose pull
+docker compose up -d --no-build
+```
+
 
 ## 本地验证说明
 

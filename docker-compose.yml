@@ -1,8 +1,8 @@
 services:
   migrate:
     build: .
-    image: mingo-projects:${MINGO_VERSION:-local}
-    command: ["dotnet", "Projects.dll", "--migrate"]
+    image: ${MINGO_IMAGE:-mingo-projects:${MINGO_VERSION:-local}}
+    command: ["--migrate"]
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       DOTNET_ENVIRONMENT: Production
@@ -13,7 +13,7 @@ services:
 
   app:
     build: .
-    image: mingo-projects:${MINGO_VERSION:-local}
+    image: ${MINGO_IMAGE:-mingo-projects:${MINGO_VERSION:-local}}
     depends_on:
       migrate:
         condition: service_completed_successfully

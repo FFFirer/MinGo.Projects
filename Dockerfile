@@ -5,7 +5,7 @@ RUN corepack enable && corepack prepare pnpm@11.9.0 --activate
 COPY web/package.json web/pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY web/ ./
-RUN pnpm build
+RUN pnpm build && test -s dist/index.html
 
 # Build and publish the ASP.NET Core API.
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS api-build

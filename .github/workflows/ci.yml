@@ -5,10 +5,10 @@ on:
     branches: [master, main]
     tags: ["v*"]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
   verify:
@@ -47,22 +47,56 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build single image
-        run: docker build -t mingo-projects:${{ github.sha }} .
+        run: |
+          docker build --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" -t mingo-projects:ci .
+      - name: Verify container serves the UI and API
+        run: |
+          trap 'docker logs mingo-projects-ci || true; docker rm -fv mingo-projects-ci || true; docker volume rm mingo-projects-ci || true' EXIT
+          docker volume create mingo-projects-ci
+          database='Data Source=/data/projects.db'
+          docker run --rm -v mingo-projects-ci:/data -e "ConnectionStrings__Projects=$database" mingo-projects:ci --migrate
+          docker run -d --name mingo-projects-ci -p 127.0.0.1:8080:8080 \
+            -v mingo-projects-ci:/data -e "ConnectionStrings__Projects=$database" \
+            -e Auth__KeysPath=/data/keys mingo-projects:ci
+          url=http://127.0.0.1:8080
+          curl -fsS --retry 15 --retry-connrefused --retry-delay 2 "$url/health"
+          curl -fsS "$url/" -o index.html
+          curl -fsS "$url/admin" -o spa.html
+          cmp index.html spa.html
+          asset=$(sed -nE 's/.*<script[^>]* src="([^"]+)".*/\1/p' index.html | head -n 1)
+          test -n "$asset"
+          curl -fsS "$url$asset" -o /dev/null -w '%{content_type}\n' | grep -E '^(text|application)/javascript'
+          curl -fsS "$url/api/auth/status" | jq -e 'type == "object"'
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/api/auth/status/missing")" = 404
+      - name: Save verified release image
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        run: docker save mingo-projects:ci -o release-image.tar
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: release-image
+          path: release-image.tar
+          if-no-files-found: error
+          retention-days: 1
 
   publish:
     needs: image
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    permissions:
+      packages: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-image
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Publish tagged image
+      - name: Publish verified image
         run: |
-          TAG="${GITHUB_REF_NAME}"
-          IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER}/mingo-projects:${TAG}"
-          docker build -t "${IMAGE}" .
-          docker push "${IMAGE}"
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/mingo-projects:${GITHUB_REF_NAME}"
+          docker load -i release-image.tar
+          docker tag mingo-projects:ci "$image"
+          docker push "$image"
