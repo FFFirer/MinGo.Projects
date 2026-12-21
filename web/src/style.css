@@ -46,7 +46,11 @@ svg { width: 16px; height: 16px; flex: none; }
 .brand strong { display: flex; align-items: center; gap: 8px; font-size: 15px; letter-spacing: -.01em; }
 .brand strong svg { color: var(--accent); width: 21px; height: 21px; }
 .sidebar > small { margin: 14px 6px 0; font-size: 12px; color: var(--muted); }
-.user-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; margin-top: 6px; border-top: 1px solid var(--line); color: #454b5a; font-size: 13px; overflow-wrap: anywhere; }
+.user-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; margin-top: 6px; border-top: 1px solid var(--line); color: #454b5a; font-size: 13px; overflow-wrap: anywhere; flex-wrap: wrap; }
+.user-bar .user-name { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.user-bar .user-name small { font-size: 11px; }
+.user-bar .user-bar-error { flex-basis: 100%; color: #be123c; font-size: 12px; }
+.user-bar .logout-btn { flex: none; gap: 4px; padding: 4px 8px; font-size: 12px; }
 .auth-page { min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 20px; background: var(--bg); }
 .auth-card { width: min(420px, 100%); background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 24px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 12px 40px #11182712; }
 .auth-card h1 { font-size: 21px; letter-spacing: -.02em; }

@@ -54,10 +54,13 @@ export function Sidebar(props: {
         <Show when={props.projects.length === 0}><p class="hint">还没有项目，先新建一个。</p></Show>
       </nav>
       <div class="user-bar">
-        {auth.logoutError() && <span role="alert">{auth.logoutError()}</span>}
-        <span aria-label="当前用户">{auth.user()?.displayName ?? auth.user()?.username}</span>
-        <button type="button" class="icon-btn" aria-label="退出登录" title="退出登录"
-          onClick={() => void auth.logout()}>{createElement(LogOut)}</button>
+        {auth.logoutError() && <span role="alert" class="user-bar-error">{auth.logoutError()}</span>}
+        <span class="user-name" aria-label="当前用户">
+          <small>当前用户</small>
+          {auth.user()?.displayName ?? auth.user()?.username}
+        </span>
+        <button type="button" class="btn logout-btn" aria-label="退出登录" title="退出登录"
+          onClick={() => void auth.logout()}>{createElement(LogOut)}退出登录</button>
       </div>
       <form class="new-project-form" onSubmit={e => void createProject(e)}>
         <input aria-label="新建项目名称" placeholder="新建项目" maxlength="200" value={name()}
