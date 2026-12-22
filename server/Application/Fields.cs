@@ -151,6 +151,10 @@ public partial class Workspace
             return Map(f);
         }, requiredRole: "Owner");
 
+    static bool HasValue(FieldValue v) =>
+        v.ChoiceId != null || v.Text != null || v.Numeric != null || v.Date != null || v.Flag != null ||
+        v.Selections.Count > 0 || v.Users.Count > 0;
+
     static object ValueOf(FieldValue v) =>
         v.Users.Count > 0 ? v.Users.Select(u => u.UserId).ToArray()
         : (object?)v.ChoiceId ?? v.Text ?? (object?)v.Numeric ??
@@ -201,6 +205,11 @@ public partial class Workspace
                 break;
             case "MultiSelect" when raw.ValueKind == JsonValueKind.Array:
                 var ids = raw.EnumerateArray().Select(e => ReadOption(f, e)).ToHashSet();
+                if (ids.Count == 0)
+                {
+                    item.Values.RemoveAll(x => x.FieldId == f.Id);
+                    break;
+                }
                 v.Selections.RemoveAll(s => !ids.Contains(s.ChoiceId));
                 foreach (var id in ids.Except(v.Selections.Select(s => s.ChoiceId)).ToArray())
                     v.Selections.Add(new SelectedChoice { WorkItemId = item.Id, FieldId = f.Id, ChoiceId = id });

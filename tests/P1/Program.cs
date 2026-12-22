@@ -109,7 +109,8 @@ try
     var items = pid + "/items";
     var pair = await Task.WhenAll(Enumerable.Range(1,2).Select(n =>
         Api("POST",items,new { title="Spec " + n, body="body" },201)));
-    Check(pair[0]["number"]!.ToString()!=pair[1]["number"]!.ToString(),"concurrent");
+    Check(pair[0]["number"]!.ToString()!=pair[1]["number"]!.ToString() &&
+        pair[0]["rank"]!.ToString()!=pair[1]["rank"]!.ToString(),"concurrent");
     var item = items + "/" + pair[0]["id"];
     await Api("PATCH",item,new {title="no tag"},428);
     var edited = await Api("PATCH",item,new {title="Spec changed"},200,1);
@@ -124,18 +125,29 @@ try
     Check(third["number"]!.ToString()=="3","reuse");
     var restored = await Api("POST",item+"/restore",version:3);
     Check(JsonNode.DeepEquals(restored["number"],edited["number"]) &&
-        JsonNode.DeepEquals(restored["values"],edited["values"]),"restore item");
+        JsonNode.DeepEquals(restored["values"],edited["values"]) &&
+        (await Api("GET",items)).AsArray().Any(x=>x!["id"]!.ToString()==pair[0]["id"]!.ToString()),
+        "restore item");
     Console.WriteLine("PASS 1B concurrency, PATCH, ETag, archive");
 
     var fields = pid + "/fields/";
     var priority = await Api("POST",fields,new {key="priority",name="Priority",type="SingleSelect",choices=new[]{"A","B"}});
     var priorityId = priority["id"]!.ToString();
     await Api("PATCH",fields+priorityId,new { defaultValue=foreign },400);
+    var priorityFields = await Api("GET",fields);
+    Check(priorityFields.AsArray().Single(f=>f!["id"]!.ToString()==priorityId)!["defaultValue"]==null,
+        "rejected default unchanged");
     await Api("PATCH",fields+fid,new { disabled=true },400);
     await Api("PATCH",fields+priorityId,new { disabled=true });
     await Api("PUT",item+"/fields/"+priorityId,new {value=priority["choices"]![0]!["id"]},400,4);
     var choice = fields+fid+"/choices/"+first;
     await Api("PATCH",choice,new {name="Backlog",color="#888888",position=4});
+    await Api("PATCH",fields+fid,new { disabled=true },400);
+    var statusAfterRename = (await Api("GET",fields)).AsArray().Single(f=>f!["id"]!.ToString()==fid)!;
+    Check(statusAfterRename["choices"]!.AsArray().Any(c=>c!["id"]!.ToString()==first &&
+        c!["name"]!.ToString()=="Backlog") &&
+        (await Api("GET",item))["values"]![0]!["choiceId"]!.ToString()==first,
+        "rename status option");
     Check((await Api("GET",choice+"/impact"))["count"]!.ToString()=="3","impact");
     await Api("DELETE",choice,status:409);
     await using var conn = new SqliteConnection(cs);
@@ -198,8 +210,34 @@ try
         Term("Boolean","eq",false),Term("MultiSelect","all",new[]{ids["a"],ids["b"]})}};
     async Task<JsonNode> Page(object args) => (await Api("POST",query,args))["groups"]![0]!;
     Check((await Page(new {filter}))["total"]!.ToString()=="1","typed and");
+    Check((await Page(new {filter=Term("MultiSelect","any",new[]{ids["b"]})}))["total"]!.ToString()=="1",
+        "multi any");
     var invalid = await Api("POST",query,new {filter=new {op="or",children=new[]{Term("Number","contains",0)}}},400);
     Check(invalid["path"]!.ToString()=="filter.children[0]","error path");
+    var emptySelection = await Api("POST",query,
+        new {filter=Term("MultiSelect","any",Array.Empty<string>())},400);
+    Check(emptySelection["code"]!.ToString()=="empty_selection" &&
+        emptySelection["path"]!.ToString()=="filter","empty selection validation");
+    await Set("MultiSelect",Array.Empty<string>());
+    var afterMultiClear = await Api("GET",item);
+    Check(afterMultiClear["values"]!.AsArray().All(v=>v!["fieldId"]!.ToString()!=ids["MultiSelect"]),
+        "clear multiselect removes value");
+    await using(var seedDb = new ProjectsDb(options))
+    {
+        seedDb.Add(new MinGo.Projects.Domain.FieldValue
+        {
+            WorkItemId = Guid.Parse(pair[1]["id"]!.ToString()),
+            FieldId = Guid.Parse(ids["MultiSelect"])
+        });
+        await seedDb.SaveChangesAsync();
+    }
+    var staleMulti = await Api("GET",items+"/"+pair[1]["id"]);
+    Check(staleMulti["values"]!.AsArray().All(v=>v!["fieldId"]!.ToString()!=ids["MultiSelect"]),
+        "stale empty multiselect row hidden");
+    var emptyMultiPage = await Page(new {filter=new {op="isEmpty",fieldId=ids["MultiSelect"]}});
+    Check(emptyMultiPage["items"]!.AsArray().Any(x=>x!["id"]!.ToString()==pair[0]["id"]!.ToString()) &&
+        emptyMultiPage["items"]!.AsArray().Any(x=>x!["id"]!.ToString()==pair[1]["id"]!.ToString()),
+        "isEmpty treats cleared multiselect as unset");
     await Api("DELETE",item+"/fields/"+ids["Boolean"],version:version++);
     var afterBooleanClear = await Api("GET", item);
     Check(afterBooleanClear["values"]!.AsArray().All(v=>v!["fieldId"]!.ToString()!=ids["Boolean"]),"clear false");

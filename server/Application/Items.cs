@@ -13,7 +13,7 @@ public record ItemDto(Guid Id, Guid ProjectId, int Number, string Rank, Guid? Pa
 public partial class Workspace
 {
     static ItemDto Map(WorkItem i) => new(i.Id, i.ProjectId, i.Number, i.Rank, i.ParentId, i.Title, i.Body,
-        i.CreatedAt, i.IsArchived, i.Version, i.Values.Select(v =>
+        i.CreatedAt, i.IsArchived, i.Version, i.Values.Where(HasValue).Select(v =>
             new ValueDto(v.FieldId, v.ChoiceId, ValueOf(v))).ToArray());
 
     IQueryable<WorkItem> Items(Guid projectId) => db.Items.Where(i => i.ProjectId == projectId)
@@ -155,7 +155,7 @@ public partial class Workspace
         {
             var field = FieldById(p, fieldId);
             if (field.Disabled) throw new Fault("field_disabled");
-            var oldValue = item.Values.FirstOrDefault(v => v.FieldId == field.Id) is { } oldRow
+            var oldValue = item.Values.FirstOrDefault(v => v.FieldId == field.Id && HasValue(v)) is { } oldRow
                 ? ValueOf(oldRow) : null;
             if (value.HasValue)
             {
@@ -164,7 +164,7 @@ public partial class Workspace
             }
             else if (field.Key == "status") throw new Fault("status_required");
             else item.Values.RemoveAll(v => v.FieldId == field.Id);
-            var newValue = item.Values.FirstOrDefault(v => v.FieldId == field.Id) is { } newRow
+            var newValue = item.Values.FirstOrDefault(v => v.FieldId == field.Id && HasValue(v)) is { } newRow
                 ? ValueOf(newRow) : null;
             if (JsonSerializer.Serialize(oldValue) != JsonSerializer.Serialize(newValue))
                 LogActivity(p, item.Id, "field.updated", field.Key, field.Id, oldValue, newValue, $"修改字段 {field.Name}");

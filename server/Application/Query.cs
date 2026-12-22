@@ -178,19 +178,29 @@ public partial class Workspace
         }
         var f = QueryField(p, filter.FieldId, path);
         var id = f.Id;
-        if (filter.Op == "isEmpty") return i => !i.Values.Any(v => v.FieldId == id);
+        if (filter.Op == "isEmpty")
+        {
+            if (f.Type == "MultiSelect") return i => !i.Values.Any(v => v.FieldId == id && v.Selections.Any());
+            if (f.Type == "User") return i => !i.Values.Any(v => v.FieldId == id && v.Users.Any());
+            if (f.Type == "SingleSelect") return i => !i.Values.Any(v => v.FieldId == id && v.ChoiceId != null);
+            if (f.Type == "Number") return i => !i.Values.Any(v => v.FieldId == id && v.Numeric != null);
+            if (f.Type == "Date") return i => !i.Values.Any(v => v.FieldId == id && v.Date != null);
+            if (f.Type == "Boolean") return i => !i.Values.Any(v => v.FieldId == id && v.Flag != null);
+            return i => !i.Values.Any(v => v.FieldId == id && v.Text != null);
+        }
         var sample = new WorkItem { Title = "" };
         try { SetValue(sample, f, filter.Value); }
         catch (Fault e) { throw new Fault(e.Code, 400, path); }
-        var x = sample.Values.Single();
+        var x = sample.Values.SingleOrDefault();
         if (f.Type == "MultiSelect" && filter.Op is "any" or "all")
         {
+            if (x == null || x.Selections.Count == 0) throw new Fault("empty_selection", 400, path);
             var ids = x.Selections.Select(s => s.ChoiceId).ToArray();
-            if (ids.Length == 0) throw new Fault("empty_selection", 400, path);
             return filter.Op == "all"
                 ? i => i.Values.Any(v => v.FieldId == id && v.Selections.Count(s => ids.Contains(s.ChoiceId)) == ids.Length)
                 : i => i.Values.Any(v => v.FieldId == id && v.Selections.Any(s => ids.Contains(s.ChoiceId)));
         }
+        if (x == null) throw new Fault("invalid_operator", 400, path);
         return (f.Type, filter.Op) switch
         {
             ("Number", "gte") => i => i.Values.Any(v => v.FieldId == id && v.Numeric >= x.Numeric),
