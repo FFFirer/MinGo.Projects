@@ -22,4 +22,4 @@
 
 ## Impact
 
-涉及系统管理、Program.cs、Auth.cs。前置变更编号见[实施计划](../../../docs/plan/p5-ui.md)，本项依赖为P0-09。
+涉及系统管理、Program.cs、Auth.cs。前置变更编号见[实施计划](../../../../docs/plan/p5-ui.md)，本项依赖为P0-09。

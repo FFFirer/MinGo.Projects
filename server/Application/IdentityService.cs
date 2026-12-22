@@ -35,7 +35,7 @@ public sealed class IdentityService(ProjectsDb db, CurrentUser current, ProjectE
         var status = await AuthStatus();
         var account = status.User ?? throw new Fault("unauthorized", 401);
         return new AdminCapabilitiesDto(true,
-            [new AdminGroupDto("overview", "系统概览")], account);
+            [new AdminGroupDto("overview", "系统概览"), new AdminGroupDto("users", "用户管理")], account);
     }
 
     public async Task<UserDto> Setup(SetupRequest input)
@@ -67,6 +67,17 @@ public sealed class IdentityService(ProjectsDb db, CurrentUser current, ProjectE
         if (account == null || !Passwords.Verify(input.Password ?? "", account.PasswordHash, account.PasswordSalt))
             return null;
         return new UserDto(account.Id, account.Username, account.DisplayName);
+    }
+
+    public async Task<UserDto[]> ListUsers(string? search)
+    {
+        await access.RequireAdmin();
+        var users = db.Users.AsNoTracking();
+        var term = search?.Trim().ToLowerInvariant();
+        if (!string.IsNullOrEmpty(term))
+            users = users.Where(u => u.NormalizedUsername.Contains(term) || u.DisplayName.ToLower().Contains(term));
+        return await users.OrderBy(u => u.NormalizedUsername).ThenBy(u => u.Id)
+            .Select(u => new UserDto(u.Id, u.Username, u.DisplayName)).ToArrayAsync();
     }
 
     public async Task<UserDto> CreateUser(NewUserRequest input)

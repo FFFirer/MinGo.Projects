@@ -698,3 +698,7 @@ html[data-theme="dark"] .delivery-status-delivered, html[data-theme="dark"] .run
     scroll-behavior: auto !important;
   }
 }
+
+.settings-form { display: flex; flex-direction: column; gap: 12px; max-width: 480px; }
+.settings-form label { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.settings-form input { width: 100%; min-width: 0; }

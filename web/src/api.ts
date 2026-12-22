@@ -240,6 +240,7 @@ export const api = {
     send<User>("POST", "/api/auth/setup", input),
   login: (input: { username: string; password: string }) => send<User>("POST", "/api/auth/login", input),
   logout: () => send<void>("POST", "/api/auth/logout"),
+  listUsers: (search = "") => request<User[]>(`/api/users?search=${encodeURIComponent(search)}`),
   createUser: (input: { username: string; displayName: string; password: string }) =>
     send<User>("POST", "/api/users", input),
   adminCapabilities: () => request<AdminCapabilities>("/api/admin/capabilities"),

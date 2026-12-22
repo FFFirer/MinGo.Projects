@@ -83,6 +83,19 @@ try
     var editorUser = await Api(ownerHttp, baseUrl, "POST", "/api/users", new { username = "editor", displayName = "Editor", password = "secret" }, 201);
     var viewerUser = await Api(ownerHttp, baseUrl, "POST", "/api/users", new { username = "viewer", displayName = "Viewer", password = "secret" }, 201);
     var outsiderUser = await Api(ownerHttp, baseUrl, "POST", "/api/users", new { username = "outsider", displayName = "Outsider", password = "secret" }, 201);
+    var foundUsers = await Json(ownerHttp.GetAsync(baseUrl + "/api/users?search=OUTSIDER"));
+    Check(foundUsers.AsArray().Count == 1 && foundUsers[0]!["id"]!.ToString() == outsiderUser["id"]!.ToString(), "admin searches username case insensitively");
+    Check(foundUsers[0]!.AsObject().Count == 3, "account list exposes only public identity fields");
+    var sameName = await Api(ownerHttp, baseUrl, "POST", "/api/users", new { username = "outsider-copy", displayName = "Outsider", password = "initial-password" }, 201);
+    Check((await Json(ownerHttp.GetAsync(baseUrl + "/api/users?search=Outsider"))).AsArray().Count == 2, "duplicate display names allowed and searchable");
+    await Api(ownerHttp, baseUrl, "POST", "/api/users", new { username = "OUTSIDER", displayName = "Other", password = "private-failure-password" }, 409);
+    using (var createdHttp = Client(baseUrl))
+    {
+        await Login(createdHttp, baseUrl, "outsider-copy", "initial-password");
+        Check((await Json(createdHttp.GetAsync(baseUrl + "/api/projects"))).AsArray().Count == 0, "new account can log in and has no project membership");
+        using var deniedList = await createdHttp.GetAsync(baseUrl + "/api/users");
+        Check(deniedList.StatusCode == HttpStatusCode.Forbidden && !(await deniedList.Content.ReadAsStringAsync()).Contains("outsider"), "ordinary account cannot enumerate accounts");
+    }
     await Api(ownerHttp, baseUrl, "POST", $"/api/projects/{pid}/members", new { username = "editor", role = "Editor" }, 201);
     await Api(ownerHttp, baseUrl, "POST", $"/api/projects/{pid}/members", new { username = "viewer", role = "Viewer" }, 201);
 

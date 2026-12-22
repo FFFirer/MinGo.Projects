@@ -185,6 +185,7 @@ public static class ProjectsHost
             return Results.NoContent();
         });
 
+        app.MapGet("/api/users", (string? search, IdentityService w) => w.ListUsers(search));
         app.MapPost("/api/users", async (NewUserRequest input, IdentityService w) =>
             TypedResults.Created("/api/users", await w.CreateUser(input)));
 

@@ -1400,6 +1400,38 @@ async function scenarioP5SettingsAdmin(page) {
   check(caps.isAdmin === true && caps.groups.some(g => g.id === "overview") && caps.account.username === "owner",
     "admin capabilities come from server session")
   check(await page.getByRole("link", { name: "返回项目" }).isVisible(), "system admin can return to workspace")
+  await page.getByRole("link", { name: "用户管理", exact: true }).click()
+  await page.getByRole("heading", { name: "用户管理", exact: true }).waitFor()
+  const accountName = `ui-account-${Date.now()}`
+  for (const duplicate of [false, true]) {
+    await page.getByLabel("用户名", { exact: true }).fill(accountName)
+    await page.getByLabel("显示名", { exact: true }).fill("同名账户")
+    await page.getByLabel("初始密码", { exact: true }).fill("private-ui-password")
+    const responsePromise = page.waitForResponse(r => r.url().endsWith("/api/users") && r.request().method() === "POST")
+    await page.getByRole("button", { name: "创建账户", exact: true }).click()
+    const response = await responsePromise
+    check(response.status() === (duplicate ? 409 : 201), "account creation status")
+    check(await page.getByLabel("初始密码", { exact: true }).inputValue() === "", "password cleared after both submissions")
+    check(!(await response.text()).includes("private-ui-password"), "response omits password")
+    if (duplicate) await page.getByRole("alert").filter({ hasText: "用户名已存在" }).waitFor()
+    else await page.getByText("账户已创建，请线下交付初始密码。", { exact: true }).waitFor()
+    check(!(await page.locator("body").innerText()).includes("private-ui-password"), "page omits password")
+  }
+  await page.getByLabel("搜索账户").fill(accountName)
+  await page.getByRole("button", { name: "搜索", exact: true }).click()
+  await waitFor(async () => await page.locator("[data-user-id]").count() === 1, "unique created account")
+  check(await page.evaluate(() => !JSON.stringify(localStorage).includes("private-ui-password") && !JSON.stringify(sessionStorage).includes("private-ui-password")), "password absent from browser storage")
+  for (const [width, height] of [[1440, 900], [1280, 720], [390, 844]]) {
+    await page.setViewportSize({ width, height })
+    for (const colorScheme of ["light", "dark"]) {
+      await page.emulateMedia({ colorScheme })
+      check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "user management has no horizontal overflow")
+      await capture(page, `p1-users-${width}-${colorScheme}.png`)
+    }
+  }
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.emulateMedia({ colorScheme: "light" })
+  console.log("PASS P1-13 administrator account create/search, duplicate correction, cleared passwords and responsive layouts")
   await page.goto(`${webBase}/settings/system/unknown`, { waitUntil: "load" })
   await page.getByRole("heading", { name: "设置分组不存在" }).waitFor()
   await page.goto(`${webBase}/admin/${project.id}`, { waitUntil: "load" })
