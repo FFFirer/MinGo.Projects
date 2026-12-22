@@ -320,7 +320,8 @@ input:disabled, select:disabled, textarea:disabled { background: var(--surface-2
 
 /* Settings */
 .settings-page { min-height: 100dvh; background: var(--bg-page); color: var(--ink); }
-.settings-shell { max-width: 1280px; margin: 0 auto; padding: 22px 20px 40px; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 24px; align-items: start; }
+/* 设置页整体居中：最大宽 1120px，视口 ≥1120px 时两侧留出等宽空白，不再铺满全屏 */
+.settings-shell { max-width: 1120px; margin: 0 auto; padding: 22px 20px 40px; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 24px; align-items: start; }
 .settings-mobile-bar { display: none; }
 .settings-sidebar { background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-card); padding: 12px 10px; position: sticky; top: 16px; width: 220px; }
 .settings-sidebar nav { display: flex; flex-direction: column; gap: 2px; }

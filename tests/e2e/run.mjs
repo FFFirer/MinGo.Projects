@@ -1304,15 +1304,21 @@ async function scenarioP5SettingsAdmin(page) {
     const shell = document.querySelector(".settings-shell")
     const sidebar = document.querySelector(".settings-sidebar")
     const active = document.querySelector(".settings-nav-link[aria-current='page']")
+    const rect = shell ? shell.getBoundingClientRect() : null
     return {
       maxWidth: shell ? getComputedStyle(shell).maxWidth : "",
       sidebarWidth: sidebar?.getBoundingClientRect().width,
       activeLine: active ? getComputedStyle(active).borderLeftWidth : "",
       activeCount: document.querySelectorAll(".settings-nav-link[aria-current='page']").length,
-      returnLink: document.querySelector(".settings-return")?.getAttribute("href")
+      returnLink: document.querySelector(".settings-return")?.getAttribute("href"),
+      viewportWidth: window.innerWidth,
+      shellLeft: rect ? rect.left : -1,
+      shellRight: rect ? rect.right : -1
     }
   })
-  check(shell.maxWidth === "1280px", `settings shell max width 1280: ${shell.maxWidth}`)
+  check(shell.maxWidth === "1120px", `settings shell max width 1120: ${shell.maxWidth}`)
+  check(shell.viewportWidth - shell.shellRight === shell.shellLeft,
+    `settings shell centered in viewport: left ${shell.shellLeft} right ${shell.viewportWidth - shell.shellRight}`)
   check(shell.sidebarWidth === 220, `settings sidebar 220px: ${shell.sidebarWidth}`)
   check(shell.activeLine === "2px" && shell.activeCount === 1, "one active settings group with left accent line")
   check(shell.returnLink === `/projects/${project.id}`, "project settings has return entry")
