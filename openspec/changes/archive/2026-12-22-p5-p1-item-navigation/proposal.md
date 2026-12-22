@@ -22,4 +22,4 @@
 
 ## Impact
 
-涉及App.tsx、DetailDrawer.tsx、分页查询。前置变更编号见[实施计划](../../../docs/plan/p5-ui.md)，本项依赖为P0-14、P0-13。
+涉及App.tsx、DetailDrawer.tsx、分页查询。前置变更编号见[实施计划](../../../../docs/plan/p5-ui.md)，本项依赖为P0-14、P0-13。

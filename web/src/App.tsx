@@ -336,6 +336,7 @@ export function WorkspacePage() {
     const draft = config(), saved = savedConfig()
     return !!draft && !!saved && JSON.stringify(draft) !== JSON.stringify(saved)
   })
+  const [navigatingItem, setNavigatingItem] = createSignal(false)
   const tableItems = () => groups().flatMap(group => group.items)
   const shareUrl = () => {
     const p = project(), v = currentView()
@@ -401,7 +402,7 @@ export function WorkspacePage() {
       return
     }
     if (state.itemId === state.openId) return
-    if (state.found) { setDrawerItem(state.found); return }
+    setDrawerItem(undefined)
     if (state.pid) void fetchDrawerItem(state.itemId, state.pid)
   })
 
@@ -412,7 +413,8 @@ export function WorkspacePage() {
       if (token !== drawerSeq || activeItemId !== itemId) return
       setDrawerItem(item)
     } catch (e) {
-      if (token !== drawerSeq) return
+      if (token !== drawerSeq || activeItemId !== itemId) return
+      setDrawerItem(undefined)
       setError(errorMessage(e))
     }
   }
@@ -714,6 +716,44 @@ export function WorkspacePage() {
     }
   }
 
+  function adjacentAvailable(direction: -1 | 1) {
+    if (loading() || navigatingItem()) return false
+    const list = tableItems(), index = list.findIndex(item => item.id === drawerItem()?.id)
+    if (index < 0) return false
+    if (direction === -1) return index > 0
+    const groupIndex = groups().findIndex(group => group.items.some(item => item.id === drawerItem()?.id))
+    return index < list.length - 1 || groups().slice(groupIndex).some(group => !!group.next)
+  }
+
+  async function navigateItem(direction: -1 | 1) {
+    if (!adjacentAvailable(direction)) return
+    const id = drawerItem()?.id, version = querySeq
+    setNavigatingItem(true)
+    try {
+      // Finish the current group before entering the next displayed group.
+      const groupIndex = groups().findIndex(group => group.items.some(item => item.id === id))
+      const group = groups()[groupIndex]
+      const index = group.items.findIndex(item => item.id === id)
+      if (direction === 1 && index === group.items.length - 1 && group.next) {
+        await loadMore(group.choiceId)
+        if (version !== querySeq || groups()[groupIndex]?.next === group.next) return
+      }
+      if (direction === -1 && index === 0 && groupIndex > 0) {
+        const previous = groups()[groupIndex - 1]
+        while (groups()[groupIndex - 1]?.next) {
+          const cursor = groups()[groupIndex - 1].next
+          await loadMore(previous.choiceId)
+          if (version !== querySeq || groups()[groupIndex - 1]?.next === cursor) return
+        }
+      }
+      if (version !== querySeq || drawerItem()?.id !== id) return
+      const list = tableItems(), current = list.findIndex(item => item.id === id)
+      const target = list[current + direction]
+      const p = project(), v = currentView()
+      if (target && p && v) navigate(`/projects/${p.id}/views/${v.id}/${target.id}`)
+    } finally { setNavigatingItem(false) }
+  }
+
   async function moveItem(itemId: string, fieldId: string, choiceId: string | null,
     afterId: string | null, beforeId: string | null) {
     const p = project(), v = currentView(), cfg = config()
@@ -879,6 +919,8 @@ export function WorkspacePage() {
       <Show when={drawerItem() && project()}>
         <DetailDrawer item={drawerItem()!} project={project()!} members={members()}
           canWrite={canWrite()}
+          canPrevious={adjacentAvailable(-1)} canNext={adjacentAvailable(1)}
+          onNavigate={direction => void navigateItem(direction)}
           onClose={closeDetail} onItemChange={itemChanged} onError={setError}
           onDraftChange={setDetailDraft} />
       </Show>

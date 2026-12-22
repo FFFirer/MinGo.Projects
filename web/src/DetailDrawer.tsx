@@ -201,6 +201,9 @@ export function DetailDrawer(props: {
   project: Project
   members: Member[]
   canWrite: boolean
+  canPrevious?: boolean
+  canNext?: boolean
+  onNavigate?: (direction: -1 | 1) => void
   onClose: () => void
   onItemChange: (item: Item) => void
   onError: (message: string) => void
@@ -461,6 +464,10 @@ export function DetailDrawer(props: {
             </Show>
           </Show>
         </div>
+        <button type="button" class="btn btn-small" disabled={!props.canPrevious}
+          onClick={() => props.onNavigate?.(-1)}>上一条</button>
+        <button type="button" class="btn btn-small" disabled={!props.canNext}
+          onClick={() => props.onNavigate?.(1)}>下一条</button>
         <button ref={el => { closeRef = el }} type="button" class="icon-btn" aria-label="关闭详情"
           onClick={() => props.onClose()}>{createElement(X)}</button>
       </header>

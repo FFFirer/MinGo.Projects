@@ -2015,6 +2015,51 @@ async function scenarioP5BoardQuickCreate(page) {
   console.log("PASS P0-11/12 board columns/menu/quick create, group override, unset clear, failure retry and global overlay")
 }
 
+async function scenarioP5ItemNavigation(page) {
+  const project = await createProject("相邻导航", ["Todo"])
+  const items = []
+  for (const title of ["导航一", "导航二", "导航三"]) items.push(await createItem(project.id, title, "导航正文"))
+  const views = await api("GET", `/${project.id}/views`)
+  const view = views.find(v => v.config.layout === "table")
+  const requests = []
+  await page.route(`**/api/projects/${project.id}/items/query`, async route => {
+    const body = route.request().postDataJSON()
+    requests.push(body)
+    const second = !!body.cursor
+    await route.fulfill({ json: { groups: [{ choiceId: null, items: second ? items.slice(2) : items.slice(0, 2), total: 3, next: second ? null : "navigation-page-2" }] } })
+  })
+  await openView(page, project.id, view.id)
+  await waitRows(page, 2)
+  await page.getByRole("button", { name: "打开 导航一 详情", exact: true }).click()
+  check(await page.getByRole("button", { name: "上一条", exact: true }).isDisabled(), "first item disables previous")
+  await page.getByRole("button", { name: "下一条", exact: true }).click()
+  await waitFor(async () => page.url().endsWith(items[1].id), "next follows displayed order")
+  await page.getByRole("button", { name: "编辑正文", exact: true }).click()
+  await page.getByLabel("详情正文", { exact: true }).fill("相邻导航草稿")
+  await page.getByRole("button", { name: "下一条", exact: true }).click()
+  const prompt = page.getByRole("alertdialog", { name: "放弃未提交输入" })
+  await prompt.waitFor()
+  await prompt.getByRole("button", { name: "继续编辑" }).click()
+  check(page.url().endsWith(items[1].id) && await page.getByLabel("详情正文", { exact: true }).inputValue() === "相邻导航草稿", "canceling adjacent navigation retains body and route")
+  await page.getByRole("button", { name: "下一条", exact: true }).click()
+  await prompt.getByRole("button", { name: "放弃输入并离开" }).click()
+  await waitFor(async () => page.url().endsWith(items[2].id), "page boundary selects next page first item")
+  await page.getByRole("dialog", { name: "工作项详情" }).waitFor()
+  check(await page.getByRole("button", { name: "下一条", exact: true }).isDisabled(), "last item disables next")
+  const base = requests.find(r => !r.cursor), more = requests.find(r => r.cursor)
+  check(more?.cursor === "navigation-page-2" && JSON.stringify({ ...more, cursor: null }) === JSON.stringify({ ...base, cursor: null }), "pagination retains query conditions")
+  await page.getByRole("button", { name: "上一条", exact: true }).click()
+  await waitFor(async () => page.url().endsWith(items[1].id), "previous crosses page without skipping")
+  await page.getByRole("dialog", { name: "工作项详情" }).waitFor()
+  await page.route(`**/api/projects/${project.id}/items/${items[2].id}`, route => route.fulfill({ status: 403, json: { code: "forbidden" } }))
+  await page.getByRole("button", { name: "下一条", exact: true }).click()
+  await page.getByRole("dialog", { name: "工作项详情" }).waitFor({ state: "detached" })
+  check(!(await page.locator(".detail-drawer").count()), "denied target clears old detail")
+  await page.unroute(`**/api/projects/${project.id}/items/${items[2].id}`)
+  await page.unroute(`**/api/projects/${project.id}/items/query`)
+  console.log("PASS P1-05 adjacent navigation, cursor continuity, boundaries and denied target")
+}
+
 async function scenarioP5DetailMarkdownKeyboard(page) {
   await page.setViewportSize({ width: 1440, height: 900 })
   const project = await createProject("详情测试", ["Todo", "Dev"])
@@ -2797,6 +2842,7 @@ async function main() {
     await scenarioP5HomeNav(page)
     await scenarioP5TableEditing(page)
     await scenarioP5BoardQuickCreate(page)
+    await scenarioP5ItemNavigation(page)
     await scenarioP5DetailMarkdownKeyboard(page)
     await scenarioP5FeedbackResponsive(page)
     await scenarioViews(page)
