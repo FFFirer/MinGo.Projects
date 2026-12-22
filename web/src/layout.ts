@@ -1,13 +1,22 @@
-export type Layout = { compact: boolean; wide: boolean }
+export type Layout = { compact: boolean }
 
-export function readLayout(userId: string): Layout {
+export function readLayout(userId?: string | null): Layout {
+  if (!userId) return { compact: true }
   try {
     const saved = JSON.parse(localStorage.getItem("layout:" + userId) || "{}")
-    return { compact: saved.compact !== false, wide: saved.wide === true }
-  } catch { return { compact: true, wide: false } }
+    return { compact: saved.compact !== false }
+  } catch { return { compact: true } }
+}
+
+export function writeLayout(userId: string | null | undefined, layout: Layout): boolean {
+  if (!userId) return false
+  try {
+    localStorage.setItem("layout:" + userId, JSON.stringify({ compact: layout.compact }))
+    return true
+  } catch { return false }
 }
 
 export function applyLayout(layout: Layout) {
   document.documentElement.classList.toggle("compact", layout.compact)
-  document.documentElement.classList.toggle("wide", layout.wide)
+  document.documentElement.classList.remove("wide")
 }

@@ -1,108 +1,104 @@
-import { createSignal, onSettled, Show } from "solid-js"
+import { Show, createSignal, onSettled } from "solid-js"
 import { useParams } from "@solidjs/router"
-import { ArrowLeft, Plus, Trash2, createElement } from "lucide"
-import { api, errorMessage, type ToolToken } from "./api"
+import { ArrowLeft, KeyRound, ShieldCheck, User as UserIcon, createElement } from "lucide"
+import { api, errorMessage, type AdminCapabilities, type Project } from "./api"
 import { useAuth } from "./Auth"
-import { applyLayout, readLayout, type Layout } from "./layout"
+import { SettingsLayout, type SettingsNavItem } from "./SettingsLayout"
+import { ErrorState, Spinner } from "./ui"
 
 export function AdminPage() {
   const params = useParams()
-  const userId = useAuth().user()!.id
-  const [layout, setLayout] = createSignal(readLayout(userId))
-  const [error, setError] = createSignal("")
-
-  function change(next: Layout) {
-    setLayout(next)
-    applyLayout(next)
-    try {
-      localStorage.setItem("layout:" + userId, JSON.stringify(next))
-      setError("")
-    } catch { setError("浏览器无法保存布局偏好。") }
-  }
-
-  return <main class="admin-page">
-    <a class="admin-link" href={params.projectId ? "/projects/" + params.projectId : "/"}>
-      {createElement(ArrowLeft)}返回项目
+  const auth = useAuth()
+  const projectId = () => (params.projectId ? String(params.projectId) : "")
+  return <main class="simple-page legacy-admin-page">
+    <a class="link" href={projectId() ? `/projects/${projectId()}` : "/"}>
+      {createElement(ArrowLeft)}{projectId() ? "返回项目" : "返回项目列表"}
     </a>
-    <h1>后台管理</h1>
-    {error() && <p role="alert" class="banner-error">{error()}</p>}
-    <section class="settings-section">
-      <h3>页面布局</h3>
-      <p class="hint">仅保存在当前浏览器，按账户生效。</p>
-      <label class="check"><input type="checkbox" checked={layout().compact}
-        onChange={e => change({ ...layout(), compact: e.currentTarget.checked })} />紧凑表格</label>
-      <label class="check"><input type="checkbox" checked={layout().wide}
-        onChange={e => change({ ...layout(), wide: e.currentTarget.checked })} />加宽项目侧栏</label>
-    </section>
-    <section class="settings-section">
-      <h3>个人工具令牌</h3>
-      <TokenPanel />
-    </section>
+    <h1>后台管理入口</h1>
+    <p>原“后台管理”中的个人偏好与个人工具令牌已迁移到个人设置；系统管理仅对全局管理员开放。</p>
+    <div class="legacy-links">
+      <a class="btn" href="/settings/personal/tokens">{createElement(KeyRound)}个人设置与工具令牌</a>
+      <Show when={auth.isAdmin()}>
+        <a class="btn" href="/settings/system/overview">{createElement(ShieldCheck)}系统管理</a>
+      </Show>
+    </div>
   </main>
 }
 
-function TokenPanel() {
+export function SystemSettingsPage() {
+  const params = useParams()
+  const auth = useAuth()
+  const [capabilities, setCapabilities] = createSignal<AdminCapabilities>()
+  const [projects, setProjects] = createSignal<Project[]>([])
+  const [loading, setLoading] = createSignal(true)
   const [error, setError] = createSignal("")
-  const [busy, setBusy] = createSignal(false)
-  const [tokens, setTokens] = createSignal<ToolToken[]>([])
-  const [tokenName, setTokenName] = createSignal("")
-  const [issuedToken, setIssuedToken] = createSignal("")
 
-  async function refreshTokens() {
-    try { setTokens(await api.listTokens()) }
-    catch (e) { setError(errorMessage(e)) }
-  }
-
-  async function createToken() {
-    setError("")
-    setBusy(true)
+  async function load() {
+    if (!auth.isAdmin()) {
+      setCapabilities(undefined); setError("forbidden"); setLoading(false)
+      return
+    }
+    setLoading(true); setError("")
     try {
-      const issued = await api.createToken(tokenName().trim())
-      setIssuedToken(issued.token)
-      setTokenName("")
-      await refreshTokens()
+      const [capabilitiesResult, projectList] = await Promise.all([
+        api.adminCapabilities(),
+        api.listProjects().catch(() => [] as Project[])
+      ])
+      setCapabilities(capabilitiesResult)
+      setProjects(projectList)
     } catch (e) { setError(errorMessage(e)) }
-    finally { setBusy(false) }
+    finally { setLoading(false) }
   }
 
-  async function revokeToken(id: string) {
-    setError("")
-    try {
-      await api.revokeToken(id)
-      await refreshTokens()
-    } catch (e) { setError(errorMessage(e)) }
-  }
+  onSettled(() => { void load() })
 
-  onSettled(() => { void refreshTokens() })
-  return <>
-    {error() && <p role="alert" class="banner-error">{error()}</p>}
-      <p class="hint">令牌绑定当前账户，拥有该账户自身的权限；明文只在签发时展示一次。外部 Agent 通过 <code>/mcp</code> 使用令牌。</p>
-      <div class="row-actions">
-        <input class="grow" aria-label="令牌名称" placeholder="例如：交付机器人"
-          value={tokenName()} onInput={e => setTokenName(e.currentTarget.value)} />
-        <button type="button" class="btn btn-primary" aria-label="签发工具令牌"
-          disabled={busy()} onClick={() => void createToken()}>
-          {createElement(Plus)}签发令牌
-        </button>
-      </div>
-      <Show when={issuedToken()}>
-        <div class="banner-error" role="status" aria-label="工具令牌明文">
-          <span>仅显示一次，请立即保存：<code>{issuedToken()}</code></span>
-          <button type="button" class="btn" onClick={() => setIssuedToken("")}>我已保存</button>
-        </div>
-      </Show>
-      <div class="member-list">
-        {tokens().map(token => <div class="member-row" data-token-id={token.id}>
-          <span class="grow">
-            {token.name} <small>{token.prefix}…{token.revokedAt ? " · 已撤销" : ""}</small>
-          </span>
-          <Show when={!token.revokedAt}>
-            <button type="button" class="icon-btn" aria-label={`撤销令牌 ${token.name}`}
-              title="撤销令牌" onClick={() => void revokeToken(token.id)}>
-              {createElement(Trash2)}
-            </button>
-          </Show>
-        </div>)}
-      </div>
-  </>
+  const active = () => String(params.section ?? "overview")
+  const groups = () => capabilities()?.groups ?? []
+  const nav = (): SettingsNavItem[] => groups().map(group => ({
+    id: group.id, label: group.name, href: `/settings/system/${group.id}`, icon: ShieldCheck
+  }))
+  const known = () => groups().some(group => group.id === active())
+  const returnHref = () => {
+    const first = projects()[0]
+    return first ? `/projects/${first.id}` : "/"
+  }
+  const returnLabel = () => projects()[0] ? "返回项目" : "返回项目列表"
+
+  return <Show when={!loading()} fallback={<main class="simple-page"><div class="auth-loading" role="status">
+    <Spinner label="正在加载系统管理" /><span>正在加载系统管理…</span>
+  </div></main>}>
+    <Show when={!error() && capabilities()} fallback={
+      <main class="simple-page">
+        <ErrorState title="无权访问系统管理"
+          message={error() && error() !== "forbidden" ? error() : "系统管理仅限全局管理员；当前账户没有可访问的系统分组。"}
+          backHref="/" backLabel="返回项目列表"
+          retry={error() !== "forbidden" ? () => void load() : undefined} />
+      </main>
+    }>
+      <SettingsLayout title="系统管理" navLabel="系统管理导航" nav={nav()} active={active()}
+        returnHref={returnHref()} returnLabel={returnLabel()}>
+        <Show when={known()} fallback={
+          <ErrorState title="设置分组不存在" message="该系统管理分组不存在或尚未启用。"
+            backHref={groups()[0] ? `/settings/system/${groups()[0].id}` : "/settings/system"}
+            backLabel="返回系统管理" />
+        }>
+          <section class="settings-section system-overview" aria-label="系统概览">
+            <h2>{groups().find(group => group.id === active())?.name ?? "系统概览"}</h2>
+            <p class="hint">以下能力来自服务端会话计算的管理权限。</p>
+            <dl class="system-facts">
+              <dt>当前管理员</dt>
+              <dd>{capabilities()!.account.displayName} <small>@{capabilities()!.account.username}</small></dd>
+              <dt>已启用系统分组</dt>
+              <dd>{groups().map(group => group.name).join("、") || "无"}</dd>
+              <dt>系统用户与配置</dt>
+              <dd>用户管理与系统配置由后续提案开放；此处不展示虚构数据。</dd>
+            </dl>
+            <div class="row-actions">
+              <a class="btn" href="/">{createElement(UserIcon)}全部项目</a>
+            </div>
+          </section>
+        </Show>
+      </SettingsLayout>
+    </Show>
+  </Show>
 }

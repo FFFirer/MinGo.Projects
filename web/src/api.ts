@@ -10,7 +10,9 @@ export type Item = {
   createdAt: string; isArchived: boolean; version: number; values: FieldValue[]
 }
 export type User = { id: string; username: string; displayName: string }
-export type AuthStatus = { initialized: boolean; user: User | null }
+export type AuthStatus = { initialized: boolean; user: User | null; isAdmin: boolean }
+export type AdminGroup = { id: string; name: string }
+export type AdminCapabilities = { isAdmin: boolean; groups: AdminGroup[]; account: User }
 export type Member = { userId: string; username: string; displayName: string; role: "Owner" | "Editor" | "Viewer" }
 export type Comment = {
   id: string; workItemId: string; authorId: string; authorUsername: string
@@ -131,7 +133,9 @@ const errorText: Record<string, string> = {
   parent_cycle: "父子关系不能形成循环。",
   invalid_comment: "评论内容不能为空且不能超过 10000 个字符。",
   token_not_allowed: "工具令牌不能用于浏览器接口，请使用登录会话。",
-  token_not_found: "工具令牌不存在或不属于当前账户。"
+  token_not_found: "工具令牌不存在或不属于当前账户。",
+  network_error: "网络连接失败，请检查连接后重试。",
+  request_failed: "请求失败，请稍后重试。"
 }
 
 export function errorMessage(error: unknown): string {
@@ -190,6 +194,7 @@ export const api = {
   logout: () => send<void>("POST", "/api/auth/logout"),
   createUser: (input: { username: string; displayName: string; password: string }) =>
     send<User>("POST", "/api/users", input),
+  adminCapabilities: () => request<AdminCapabilities>("/api/admin/capabilities"),
 
   listTokens: () => request<ToolToken[]>("/api/tokens"),
   createToken: (name?: string) => send<IssuedToolToken>("POST", "/api/tokens", { name }),
@@ -223,7 +228,7 @@ export const api = {
 
   queryItems: (projectId: string, query: ItemQuery, signal?: AbortSignal) =>
     send<QueryResult>("POST", base(projectId) + "/items/query", query, { signal }),
-  createItem: (projectId: string, input: { title: string; body?: string }) =>
+  createItem: (projectId: string, input: { title: string; body?: string; values?: Record<string, unknown | null> }) =>
     send<Item>("POST", base(projectId) + "/items", input),
   getItem: (projectId: string, itemId: string) => request<Item>(base(projectId) + `/items/${itemId}`),
   updateItem: (projectId: string, itemId: string, patch: { title?: string; body?: string; parentId?: string | null }, version: number) =>

@@ -1,9 +1,11 @@
-import { createEffect, createSignal, Show } from "solid-js"
-import { Pencil, Plus, createElement } from "lucide"
+import { For, Show, createEffect, createSignal, onCleanup } from "solid-js"
+import { MoreHorizontal, Pencil, Plus, createElement } from "lucide"
 import { api, ApiError, errorMessage, type Field, type Item, type Member, type Project, type ViewConfig } from "./api"
 import { displayFieldValue, fieldValue } from "./query"
+import { Spinner, isImeEvent } from "./ui"
 
 type Editing = { itemId: string; column: string; draft: string | string[]; version: number }
+type CellError = { itemId: string; column: string; message: string; conflict?: boolean }
 
 export function TableView(props: {
   canWrite: boolean
@@ -19,24 +21,33 @@ export function TableView(props: {
   onLoadMore: () => void
   onOpenDetail: (item: Item, trigger: HTMLElement) => void
   onReset: () => void
+  onReloadData: () => void
   onError: (message: string) => void
   hasActiveFilter: () => boolean
+  onDraftChange?: (dirty: boolean) => void
 }) {
   const [editing, setEditing] = createSignal<Editing | null>(null)
-  const [cellError, setCellError] = createSignal<{ itemId: string; column: string; message: string } | null>(null)
+  const [cellError, setCellError] = createSignal<CellError | null>(null)
+  const [addTitle, setAddTitle] = createSignal("")
   const [addError, setAddError] = createSignal("")
   const [adding, setAdding] = createSignal(false)
+  const [composingAdd, setComposingAdd] = createSignal(false)
+  const [rowMenu, setRowMenu] = createSignal<string | null>(null)
   let addingGuard = false
   let committing = false
   let tableRef: HTMLDivElement | undefined
   let addInput: HTMLInputElement | undefined
   let pendingFocus: { itemId: string; column: string } | null = null
+  let pendingOpen: { itemId: string; timer: number } | undefined
+  let menuTrigger: HTMLElement | undefined
 
   createEffect(() => props.items, () => {
-    const target = pendingFocus
-    if (!target) return
-    pendingFocus = null
-    queueMicrotask(() => focusCell(target.itemId, target.column))
+    scheduleFocus()
+  })
+  createEffect(() => editing() !== null, dirty => { props.onDraftChange?.(dirty) })
+  onCleanup(() => {
+    clearPendingOpen()
+    props.onDraftChange?.(false)
   })
 
   const visibleColumns = () => (props.config.columns ?? []).filter(column => {
@@ -45,18 +56,63 @@ export function TableView(props: {
     return !!field && !field.disabled
   })
 
+  function columnOrder(): string[] {
+    return ["title", ...visibleColumns().map(column => column.fieldId)]
+  }
+
+  function neighboringColumn(column: string, delta: number): string | null {
+    const order = columnOrder()
+    const index = order.indexOf(column)
+    if (index < 0) return null
+    const target = index + delta
+    return target >= 0 && target < order.length ? order[target] : null
+  }
+
   function cellSelector(itemId: string, column: string) {
     return `[data-cell="${itemId}:${column}"]`
   }
 
-  function focusCell(itemId: string, column: string) {
-    const root = tableRef
-    if (!root) return
-    const cell = root.querySelector<HTMLElement>(cellSelector(itemId, column))
-    cell?.querySelector<HTMLElement>("button")?.focus()
+  function focusPending(): boolean {
+    const target = pendingFocus
+    if (!target || !tableRef) return false
+    const cell = tableRef.querySelector<HTMLElement>(cellSelector(target.itemId, target.column))
+    const control = cell?.querySelector<HTMLElement>("button, input, select, [tabindex]")
+    if (!control || (control as HTMLButtonElement).disabled) return false
+    pendingFocus = null
+    control.focus()
+    return true
+  }
+
+  function scheduleFocus(attempt = 0) {
+    queueMicrotask(() => {
+      if (focusPending()) return
+      if (attempt < 3) window.setTimeout(() => scheduleFocus(attempt + 1), 60)
+    })
+  }
+
+  function clearPendingOpen() {
+    if (!pendingOpen) return
+    window.clearTimeout(pendingOpen.timer)
+    pendingOpen = undefined
+  }
+
+  function scheduleOpenDetail(item: Item, trigger: HTMLElement) {
+    clearPendingOpen()
+    const timer = window.setTimeout(() => {
+      if (!pendingOpen || pendingOpen.itemId !== item.id) return
+      pendingOpen = undefined
+      props.onOpenDetail(item, trigger)
+    }, 250)
+    pendingOpen = { itemId: item.id, timer }
+  }
+
+  function openMenuItem(item: Item, trigger: HTMLElement) {
+    clearPendingOpen()
+    props.onOpenDetail(item, trigger)
   }
 
   function startEdit(item: Item, column: string, field?: Field) {
+    if (!props.canWrite) return
     let draft: string | string[] = ""
     if (column === "title") draft = item.title
     else if (field) {
@@ -65,15 +121,17 @@ export function TableView(props: {
       else if (field.type === "Boolean") draft = value === undefined ? "" : String(value)
       else draft = value === undefined ? "" : String(value)
     }
+    setRowMenu(null)
     setCellError(null)
     setEditing({ itemId: item.id, column, draft, version: item.version })
   }
 
   function cancelEdit(item: Item, column: string) {
+    clearPendingOpen()
     setEditing(null)
     setCellError(null)
     pendingFocus = { itemId: item.id, column }
-    queueMicrotask(() => focusCell(item.id, column))
+    scheduleFocus()
   }
 
   function updateDraft(itemId: string, column: string, draft: string | string[]) {
@@ -82,9 +140,18 @@ export function TableView(props: {
     setEditing({ ...current, draft })
   }
 
-  async function commitEdit(item: Item, column: string, field?: Field) {
+  function conflictReload(item: Item, column: string) {
+    setEditing(null)
+    setCellError(null)
+    pendingFocus = { itemId: item.id, column }
+    props.onReloadData()
+  }
+
+  async function commitEdit(item: Item, column: string, field?: Field, focusColumn = column) {
     const current = editing()
     if (!current || current.itemId !== item.id || current.column !== column || committing) return
+    const existingError = cellError()
+    if (existingError?.conflict && existingError.itemId === item.id && existingError.column === column) return
     committing = true
     const draft = current.draft
     const baseVersion = current.version
@@ -123,48 +190,53 @@ export function TableView(props: {
         return
       }
       setEditing(null)
-      pendingFocus = { itemId: item.id, column }
+      pendingFocus = { itemId: item.id, column: focusColumn }
       await props.onItemChanged(saved)
-      queueMicrotask(() => focusCell(item.id, column))
+      scheduleFocus()
     } catch (e) {
-      let message = e instanceof ApiError ? errorMessage(e)
-        : e instanceof Error ? e.message : errorMessage(e)
       if (e instanceof ApiError && e.status === 412 && e.detail) {
-        const current = e.detail as Item
-        const currentValue = column === "title"
-          ? current.title
-          : field ? displayFieldValue(field, fieldValue(current, field.id), props.members) : ""
-        message = `${message} 当前值：${currentValue}`
+        setCellError({
+          itemId: item.id, column, conflict: true,
+          message: "工作项已被其他成员更新，本地草稿已保留；请复制草稿后重新加载最新内容。"
+        })
+      } else {
+        let message = e instanceof ApiError ? errorMessage(e)
+          : e instanceof Error ? e.message : errorMessage(e)
+        setCellError({ itemId: item.id, column, message })
       }
-      setCellError({ itemId: item.id, column, message })
     } finally { committing = false }
   }
 
   function onEditorKeyDown(e: KeyboardEvent, item: Item, column: string, field?: Field) {
+    if (isImeEvent(e) && e.key === "Enter") return
     if (e.key === "Enter") {
       e.preventDefault(); e.stopPropagation()
-      void commitEdit(item, column, field)
+      void commitEdit(item, column, field, column)
     } else if (e.key === "Escape") {
       e.preventDefault(); e.stopPropagation()
       cancelEdit(item, column)
+    } else if (e.key === "Tab") {
+      e.preventDefault(); e.stopPropagation()
+      const next = neighboringColumn(column, e.shiftKey ? -1 : 1) ?? column
+      pendingFocus = { itemId: item.id, column: next }
+      void commitEdit(item, column, field, next)
     }
   }
 
   async function addItem(e: SubmitEvent) {
     e.preventDefault()
-    if (addingGuard) return
-    const title = addInput?.value.trim() ?? ""
+    if (addingGuard || composingAdd()) return
+    const title = addTitle().trim()
     if (!title) return
     addingGuard = true
     setAdding(true); setAddError("")
     try {
       await props.onCreateItem(title)
-      if (addInput) addInput.value = ""
-      addInput?.focus()
+      setAddTitle("")
+      queueMicrotask(() => addInput?.focus())
     } catch (err) {
       const message = errorMessage(err)
       setAddError(message)
-      props.onError(message)
     } finally {
       addingGuard = false
       setAdding(false)
@@ -232,7 +304,7 @@ export function TableView(props: {
 
   return <div class="table-view">
     <Show when={props.items.length > 0} fallback={
-      <Show when={!props.loading}>
+      <Show when={!props.loading} fallback={<div class="loading-panel"><Spinner label="加载工作项" /><p>正在加载工作项…</p></div>}>
         <div class="empty-state">
           <p>{props.hasActiveFilter() ? "没有匹配的工作项。" : "暂无工作项"}</p>
           <Show when={props.hasActiveFilter()}>
@@ -257,40 +329,104 @@ export function TableView(props: {
             </tr>
           </thead>
           <tbody>
-            {props.items.map(item => <tr data-item-id={item.id}>
-              <td data-cell={`${item.id}:title`}>
-                <Show when={editing()?.itemId === item.id && editing()?.column === "title"}
+            <For each={props.items} keyed={entry => entry.id}>{item => <tr data-item-id={item().id}>
+              <td data-cell={`${item().id}:title`}>
+                <Show when={editing()?.itemId === item().id && editing()?.column === "title"}
                   fallback={<div class="title-cell">
-                    <span class="item-number">#{item.number}</span>
-                    <button type="button" class="title-button" aria-label={`打开 ${item.title} 详情`}
-                      onClick={e => props.onOpenDetail(item, e.currentTarget)}>{item.title}</button>
-                    <Show when={props.canWrite}><button type="button" class="icon-btn" aria-label={`编辑标题 ${item.title}`}
-                      title="编辑标题" onClick={() => startEdit(item, "title")}>{createElement(Pencil)}</button></Show>
+                    <span class="item-number">#{item().number}</span>
+                    <button type="button" class="title-button" aria-label={`打开 ${item().title} 详情`}
+                      onClick={e => {
+                        const trigger = e.currentTarget
+                        if (e.detail > 1) { clearPendingOpen(); return }
+                        scheduleOpenDetail(item(), trigger)
+                      }}
+                      onDblClick={e => {
+                        e.preventDefault(); clearPendingOpen()
+                        if (props.canWrite) startEdit(item(), "title")
+                      }}
+                      onKeyDown={e => {
+                        if (e.key === "F2" && props.canWrite) {
+                          e.preventDefault(); e.stopPropagation(); startEdit(item(), "title")
+                        }
+                      }}>{item().title}</button>
+                    <Show when={props.canWrite}>
+                      <button type="button" class="icon-btn row-edit-btn" aria-label={`编辑标题 ${item().title}`}
+                        title="编辑标题（F2）" onClick={() => startEdit(item(), "title")}>{createElement(Pencil)}</button>
+                      <div class="row-menu-wrap">
+                        <button type="button" class="icon-btn row-menu-btn" aria-label={`更多操作 ${item().title}`}
+                          aria-haspopup="menu" aria-expanded={rowMenu() === item().id ? "true" : "false"}
+                          title="更多操作" onClick={e => {
+                            menuTrigger = e.currentTarget
+                            setRowMenu(rowMenu() === item().id ? null : item().id)
+                          }}>{createElement(MoreHorizontal)}</button>
+                        <Show when={rowMenu() === item().id}>
+                          <div class="row-menu-scrim" onClick={() => { setRowMenu(null); queueMicrotask(() => menuTrigger?.focus()) }} />
+                          <div class="popover row-menu" aria-label={`${item().title} 操作菜单`}
+                            ref={el => queueMicrotask(() => (el.querySelector("button") as HTMLElement | null)?.focus())}
+                            onKeyDown={e => {
+                              if (e.key === "Escape") {
+                                e.preventDefault(); e.stopPropagation()
+                                setRowMenu(null); queueMicrotask(() => menuTrigger?.focus())
+                              }
+                            }}>
+                            <button type="button" class="menu-item"
+                              onClick={() => { setRowMenu(null); startEdit(item(), "title") }}>
+                              {createElement(Pencil)}编辑标题
+                            </button>
+                            <button type="button" class="menu-item"
+                              onClick={e => {
+                                const row = (e.currentTarget as HTMLElement).closest("tr")
+                                const titleTrigger = row?.querySelector<HTMLElement>(".title-button")
+                                setRowMenu(null)
+                                openMenuItem(item(), titleTrigger ?? (e.currentTarget as HTMLElement))
+                              }}>
+                              打开详情
+                            </button>
+                          </div>
+                        </Show>
+                      </div>
+                    </Show>
                   </div>}>
-                  {editor(item, "title")}
+                  {editor(item(), "title")}
                 </Show>
-                <Show when={cellError()?.itemId === item.id && cellError()?.column === "title"}>
-                  <span class="cell-error" role="alert">{cellError()!.message}</span>
+                <Show when={cellError()?.itemId === item().id && cellError()?.column === "title"}>
+                  <span class="cell-error" role="alert">{cellError()!.message}
+                    <Show when={cellError()!.conflict}>
+                      <button type="button" class="btn btn-small"
+                        onClick={() => conflictReload(item(), "title")}>放弃草稿并重新加载</button>
+                    </Show>
+                  </span>
                 </Show>
               </td>
               {visibleColumns().map(column => {
                 const field = () => props.project.fields.find(f => f.id === column.fieldId)!
-                const value = () => fieldValue(item, column.fieldId)
-                return <td data-cell={`${item.id}:${column.fieldId}`}>
-                  <Show when={editing()?.itemId === item.id && editing()?.column === column.fieldId}
+                const value = () => fieldValue(item(), column.fieldId)
+                return <td data-cell={`${item().id}:${column.fieldId}`}>
+                  <Show when={editing()?.itemId === item().id && editing()?.column === column.fieldId}
                     fallback={<button type="button" class="cell-value" disabled={!props.canWrite} data-kind={field().type}
-                      aria-label={`编辑 ${item.title} 的 ${field().name}`}
-                      onClick={() => startEdit(item, column.fieldId, field())}>
+                      aria-label={`编辑 ${item().title} 的 ${field().name}`}
+                      title={props.canWrite ? `编辑（F2）` : undefined}
+                      onClick={() => startEdit(item(), column.fieldId, field())}
+                      onKeyDown={e => {
+                        if (e.key === "F2" && props.canWrite) {
+                          e.preventDefault(); e.stopPropagation(); startEdit(item(), column.fieldId, field())
+                        }
+                      }}>
                       <span>{displayFieldValue(field(), value(), props.members)}</span>
                     </button>}>
-                    {editor(item, column.fieldId, field())}
+                    {editor(item(), column.fieldId, field())}
                   </Show>
-                  <Show when={cellError()?.itemId === item.id && cellError()?.column === column.fieldId}>
-                    <span class="cell-error" role="alert">{cellError()!.message}</span>
+                  <Show when={cellError()?.itemId === item().id && cellError()?.column === column.fieldId}>
+                    <span class="cell-error" role="alert">{cellError()!.message}
+                      <Show when={cellError()!.conflict}>
+                        <button type="button" class="btn btn-small"
+                          onClick={() => conflictReload(item(), column.fieldId)}>放弃草稿并重新加载</button>
+                      </Show>
+                    </span>
                   </Show>
                 </td>
               })}
-            </tr>)}
+            </tr>}</For>
           </tbody>
         </table>
       </div>
@@ -305,9 +441,19 @@ export function TableView(props: {
     <Show when={props.canWrite && !props.config.archived}>
       <form class="quick-add-form" onSubmit={e => void addItem(e)}>
         <div class="quick-add">
-          <button class="icon-btn" type="submit" aria-label="添加工作项" disabled={adding()}>{createElement(Plus)}</button>
-          <input ref={addInput} aria-label="快速添加工作项" placeholder="输入标题按 Enter 添加"
-            maxlength="200" disabled={adding()} />
+          <button class="icon-btn" type="submit" aria-label="添加工作项"
+            disabled={adding() || !addTitle().trim()}>{createElement(Plus)}</button>
+          <input ref={el => { addInput = el }} aria-label="快速添加工作项" placeholder="输入标题按 Enter 添加"
+            maxlength="200" value={addTitle()} disabled={adding()}
+            onInput={e => setAddTitle(e.currentTarget.value)}
+            onCompositionStart={() => setComposingAdd(true)}
+            onCompositionEnd={() => setComposingAdd(false)}
+            onKeyDown={e => {
+              if (e.key === "Enter" && (isImeEvent(e) || composingAdd())) {
+                e.preventDefault(); e.stopPropagation()
+              }
+            }} />
+          <Show when={adding()}><Spinner label="正在添加工作项" small /></Show>
         </div>
         <Show when={addError()}><span class="inline-error" role="alert">{addError()}</span></Show>
       </form>
