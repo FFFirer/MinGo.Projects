@@ -31,3 +31,7 @@
 4. 最后一个选项、替代项等于被移除项或替代项属于其他字段时返回 400 `invalid_replacement` / `invalid_option`。
 
 其他错误：重复字段键 `duplicate_key`、重复选项名 `duplicate_choice`、选项数量越界 `invalid_choices`、字段不存在 `field_not_found`（404）。
+
+## 界面管理
+
+字段与选项集中在项目设置 `/projects/{projectId}/settings/fields`，由项目 Owner 维护；字段定义由项目内各视图共享。删除选项前界面会读取 `impact` 显示受影响工作项数量，在用或默认选项必须选择替代项后才执行“删除并迁移”。普通成员界面只读且服务端拒绝非法修改。字段不提供永久删除，只提供停用/启用以保留历史值；停用字段被视图引用时会在视图中显示修复入口。

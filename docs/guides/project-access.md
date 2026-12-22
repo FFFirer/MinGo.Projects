@@ -6,12 +6,13 @@
 
 | 方法与路径 | 权限 | 说明 |
 | --- | --- | --- |
-| `GET /api/auth/status` | 公开 | 返回 `{ initialized, user }`；用于前端判断显示初始化页还是登录页。 |
+| `GET /api/auth/status` | 公开 | 返回 `{ initialized, user, isAdmin }`；用于前端判断显示初始化页、登录页以及服务端计算的管理能力。 |
 | `POST /api/auth/setup` | 仅未初始化 | `{ username, displayName, password }` 创建首位 Owner，并把当前所有未归属项目绑定为 Owner。只能成功一次，重复调用返回 409 `already_initialized`。 |
 | `POST /api/auth/login` | 公开 | `{ username, password }` 校验 PBKDF2-SHA256 密码并写入 HttpOnly、SameSite=Lax 的 `mingo_session` Cookie。 |
 | `POST /api/auth/logout` | 公开 | 清除会话 Cookie；注销后的受保护请求返回 401 `unauthorized`。 |
 | `GET /api/auth/me` | 已登录 | 返回当前用户 `{ id, username, displayName }`。 |
 | `POST /api/users` | 初始化管理员 | 创建供其他成员登录的账户；用户名大小写不敏感唯一。不会自动授予项目访问权。 |
+| `GET /api/admin/capabilities` | 初始化管理员（IsAdmin） | 返回 `{ isAdmin, groups, account }`；非管理员返回 403 `forbidden` 且不含账户或分组数据。 |
 
 升级时，AccountAdministration 迁移将 Users 表中 rowid 最小的账户设为初始化管理员。项目 Owner 权限仅适用于本项目。注销失败时请重试，浏览器会话可能仍然有效。
 
@@ -50,4 +51,6 @@
 - `PUT /api/projects/{id}/items/{itemId}/fields/{fieldId}` 接受用户 ID 数组，例如 `{ "value": ["user-1", "user-2"] }`；重复 ID 去重，任一用户不是当前项目成员时整次返回 400 `invalid_member`，版本不变。
 - 默认值同样进行项目成员校验；`DELETE` 或 `{ "value": [] }` 清除该字段的负责人值。
 - 表格单元格使用项目成员复选框作为 User 编辑器，看板卡片和详情抽屉显示成员名称。
-- 前端登录页在未初始化时显示“初始化首位管理员”，初始化后显示登录表单；侧栏显示当前用户和“退出登录”按钮。
+- 前端登录/初始化页采用无边框居中表单（宽 320–360px），登录页和项目列表标题使用 MinGo Projects；工作区使用固定双层顶部导航，账户头像菜单提供“个人设置”和（仅全局管理员可见的）“系统管理”，不再有常驻项目侧栏。
+- 项目成员、字段与选项、视图管理、危险操作集中在 `/projects/{projectId}/settings/*`，仅 Owner 可执行字段/成员/归档操作，普通成员界面只读且服务端仍返回 403/409；最后一位 Owner 不能降级或移除。
+- 旧 `/admin` 与 `/admin/{projectId}` 链接仍可达：普通账户可进入并跳转个人设置，系统管理独立判断 `IsAdmin` 且不泄露数据。
