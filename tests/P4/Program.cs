@@ -554,6 +554,28 @@ try
     childVersion = moveChild["version"]!.GetValue<long>();
     Check(moveChild["values"]!.AsArray().Single(v => v!["fieldId"]!.ToString() == statusFieldId.ToString())!["choiceId"]!.ToString() == statusChoices[1],
         "move with afterId succeeds");
+    await ModuleChecks.Run(host.Services, cs, devId, childId, editorId: Guid.Parse(editorUser["id"]!.ToString()),
+        statusFieldId, Guid.Parse(statusChoices[0]));
+    var restStaleMove = await Raw(editorHttp, baseUrl + $"/api/projects/{devId}/items/{childId}/move", HttpMethod.Post,
+        new { fieldId = statusFieldId, choiceId = statusChoices[0], version = childVersion - 1 }, []);
+    Check(restStaleMove.Status == 412, "REST move shares version conflict rule");
+    var toolStaleMove = await CallTool(mcp, baseUrl, editorSecret, "move_item",
+        new Dictionary<string, object?> { ["projectId"] = devId, ["itemId"] = childId,
+            ["fieldId"] = statusFieldId, ["choiceId"] = statusChoices[0], ["version"] = childVersion - 1 }, "p4-mcp-client");
+    Check(toolStaleMove["error"]!["code"]!.ToString() == "version_conflict", "MCP move shares version conflict rule");
+    var deniedRestMove = await Raw(viewerHttp, baseUrl + $"/api/projects/{devId}/items/{childId}/move", HttpMethod.Post,
+        new { fieldId = statusFieldId, choiceId = statusChoices[0], version = childVersion }, []);
+    Check(deniedRestMove.Status == 403, "REST viewer cannot move");
+    var deniedToolMove = await CallTool(mcp, baseUrl, viewerSecret, "move_item",
+        new Dictionary<string, object?> { ["projectId"] = devId, ["itemId"] = childId,
+            ["fieldId"] = statusFieldId, ["choiceId"] = statusChoices[0], ["version"] = childVersion }, "p4-mcp-client");
+    Check(deniedToolMove["error"]!["code"]!.ToString() == "forbidden", "MCP viewer cannot move");
+    passed.Add("PASS application modules: DI boundaries, failed save rollback, REST/MCP move conflict and denial parity");
+    var restMove = await Api(editorHttp, baseUrl, "POST", $"/api/projects/{devId}/items/{parentId}/move",
+        new { fieldId = statusFieldId, choiceId = statusChoices[1], beforeId = childId, version = parentVersion });
+    parentVersion = restMove["version"]!.GetValue<long>();
+    Check(restMove["values"]!.AsArray().Single(v => v!["fieldId"]!.ToString() == statusFieldId.ToString())!["choiceId"]!.ToString() == statusChoices[1],
+        "REST and MCP successful moves apply the same field rule");
     var movedBoard = requireGroup(RequireOk(await CallTool(mcp, baseUrl, editorSecret, "query_items",
         new Dictionary<string, object?>
         {

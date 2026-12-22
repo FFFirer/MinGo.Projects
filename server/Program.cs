@@ -55,7 +55,13 @@ public static class ProjectsHost
         builder.Configuration.GetSection("ExternalEvents").Bind(externalEvents);
         builder.Services.AddSingleton(externalEvents);
         builder.Services.AddHostedService<WebhookDeliveryWorker>();
-        builder.Services.AddScoped<Workspace>();
+        builder.Services.AddScoped<ProjectAccess>();
+        builder.Services.AddScoped<ProjectService>();
+        builder.Services.AddScoped<IdentityService>();
+        builder.Services.AddScoped<FieldService>();
+        builder.Services.AddScoped<ItemService>();
+        builder.Services.AddScoped<QueryService>();
+        builder.Services.AddScoped<IntegrationService>();
         builder.Services.AddScoped<ToolRequestContext>();
         builder.Services.AddScoped<ToolTokenAuthenticator>();
         builder.Services.AddScoped<MinGo.Projects.Mcp.ToolAuditWriter>();
@@ -83,7 +89,7 @@ public static class ProjectsHost
         {
             using var scope = app.Services.CreateScope();
             scope.ServiceProvider.GetRequiredService<ProjectsDb>().Database.Migrate();
-            scope.ServiceProvider.GetRequiredService<Workspace>().EnsureDefaultViews().GetAwaiter().GetResult();
+            scope.ServiceProvider.GetRequiredService<QueryService>().EnsureDefaultViews().GetAwaiter().GetResult();
             app.MapOpenApi();
             app.UseViteDevelopmentServer(false);
             // Resolving the status triggers AutoRun before the first HTTP request.
@@ -158,16 +164,16 @@ public static class ProjectsHost
         });
 
         var auth = app.MapGroup("/api/auth");
-        auth.MapGet("/status", (Workspace w) => w.AuthStatus());
-        auth.MapGet("/me", async (Workspace w) =>
+        auth.MapGet("/status", (IdentityService w) => w.AuthStatus());
+        auth.MapGet("/me", async (IdentityService w) =>
             (await w.AuthStatus()).User ?? throw new Fault("unauthorized", 401));
-        auth.MapPost("/setup", async (SetupRequest input, Workspace w, HttpContext ctx) =>
+        auth.MapPost("/setup", async (SetupRequest input, IdentityService w, HttpContext ctx) =>
         {
             var user = await w.Setup(input);
             await SignIn(ctx, user);
             return Results.Created("/api/auth/me", user);
         });
-        auth.MapPost("/login", async (LoginRequest input, Workspace w, HttpContext ctx) =>
+        auth.MapPost("/login", async (LoginRequest input, IdentityService w, HttpContext ctx) =>
         {
             var user = await w.Login(input) ?? throw new Fault("invalid_credentials", 401);
             await SignIn(ctx, user);
@@ -179,26 +185,26 @@ public static class ProjectsHost
             return Results.NoContent();
         });
 
-        app.MapPost("/api/users", async (NewUserRequest input, Workspace w) =>
+        app.MapPost("/api/users", async (NewUserRequest input, IdentityService w) =>
             TypedResults.Created("/api/users", await w.CreateUser(input)));
 
-        app.MapGet("/api/admin/capabilities", (Workspace w) => w.AdminCapabilities());
+        app.MapGet("/api/admin/capabilities", (IdentityService w) => w.AdminCapabilities());
 
         var tokens = app.MapGroup("/api/tokens");
-        tokens.MapGet("/", (Workspace w) => w.ListToolTokens());
-        tokens.MapPost("/", async (NewToolTokenRequest input, Workspace w) =>
+        tokens.MapGet("/", (IdentityService w) => w.ListToolTokens());
+        tokens.MapPost("/", async (NewToolTokenRequest input, IdentityService w) =>
         {
             var issued = await w.IssueToolToken(input);
             return TypedResults.Created($"/api/tokens/{issued.Id}", issued);
         });
-        tokens.MapDelete("/{id:guid}", (Guid id, Workspace w) => w.RevokeToolToken(id));
+        tokens.MapDelete("/{id:guid}", (Guid id, IdentityService w) => w.RevokeToolToken(id));
 
         app.MapPost("/api/webhooks/{projectId:guid}/{source}", async (Guid projectId, string source,
-            HttpContext ctx, Workspace w) =>
+            HttpContext ctx, IntegrationService w) =>
         {
             var body = await new StreamReader(ctx.Request.Body, System.Text.Encoding.UTF8)
                 .ReadToEndAsync(ctx.RequestAborted);
-            return await w.HandleExternalWebhook(projectId, source, ctx.Request.Headers, body);
+            return await w.HandleExternalWebhook(projectId, source, ctx.Request.Headers.ToDictionary(h => h.Key, h => h.Value.ToString(), StringComparer.OrdinalIgnoreCase), body);
         });
 
         app.MapMcp();
@@ -220,32 +226,32 @@ public static class ProjectsHost
         });
 
         var projects = app.MapGroup("/api/projects");
-        projects.MapGet("/", (Workspace w, bool archived = false) => w.List(archived));
-        projects.MapPost("/", async (NewProject input, Workspace w) =>
+        projects.MapGet("/", (ProjectService w, bool archived = false) => w.List(archived));
+        projects.MapPost("/", async (NewProject input, ProjectService w) =>
         {
             var p = await w.Create(input);
             return TypedResults.Created($"/api/projects/{p.Id}", p);
         });
         var project = projects.MapGroup("/{projectId:guid}");
-        project.MapGet("/", (Guid projectId, Workspace w) => w.Detail(projectId)).Produces(404);
-        project.MapPatch("/", (Guid projectId, ProjectPatch patch, Workspace w) => w.Edit(projectId, patch))
+        project.MapGet("/", (Guid projectId, ProjectService w) => w.Detail(projectId)).Produces(404);
+        project.MapPatch("/", (Guid projectId, ProjectPatch patch, ProjectService w) => w.Edit(projectId, patch))
             .Produces(400).Produces(404).Produces(409);
-        project.MapPost("/archive", (Guid projectId, Workspace w) => w.Archive(projectId, true));
-        project.MapPost("/restore", (Guid projectId, Workspace w) => w.Archive(projectId, false));
+        project.MapPost("/archive", (Guid projectId, ProjectService w) => w.Archive(projectId, true));
+        project.MapPost("/restore", (Guid projectId, ProjectService w) => w.Archive(projectId, false));
 
         var members = project.MapGroup("/members");
-        members.MapGet("/", (Guid projectId, Workspace w) => w.ListMembers(projectId));
-        members.MapPost("/", async (Guid projectId, AddMemberRequest input, Workspace w) =>
+        members.MapGet("/", (Guid projectId, ProjectService w) => w.ListMembers(projectId));
+        members.MapPost("/", async (Guid projectId, AddMemberRequest input, ProjectService w) =>
             TypedResults.Created($"/api/projects/{projectId}/members", await w.AddMember(projectId, input)));
-        members.MapPatch("/{userId:guid}", (Guid projectId, Guid userId, MemberPatch patch, Workspace w) =>
+        members.MapPatch("/{userId:guid}", (Guid projectId, Guid userId, MemberPatch patch, ProjectService w) =>
             w.UpdateMember(projectId, userId, patch));
-        members.MapDelete("/{userId:guid}", async (Guid projectId, Guid userId, Workspace w) =>
+        members.MapDelete("/{userId:guid}", async (Guid projectId, Guid userId, ProjectService w) =>
         {
             await w.RemoveMember(projectId, userId);
             return Results.NoContent();
         });
 
-        project.MapGet("/events", async (Guid projectId, HttpContext ctx, Workspace w, ProjectEventBus bus, CurrentUser current) =>
+        project.MapGet("/events", async (Guid projectId, HttpContext ctx, ProjectAccess w, ProjectEventBus bus, CurrentUser current) =>
         {
             await w.RequireProjectRole(projectId, "Viewer");
             using var subscription = bus.Subscribe(projectId);
@@ -277,96 +283,96 @@ public static class ProjectsHost
         });
 
         var views = project.MapGroup("/views");
-        views.MapGet("/", (Guid projectId, Workspace w) => w.ListViews(projectId));
-        views.MapPost("/", async (Guid projectId, NewView input, Workspace w) =>
+        views.MapGet("/", (Guid projectId, QueryService w) => w.ListViews(projectId));
+        views.MapPost("/", async (Guid projectId, NewView input, QueryService w) =>
             TypedResults.Created($"/api/projects/{projectId}/views", await w.CreateView(projectId, input)));
-        views.MapGet("/{viewId:guid}", (Guid projectId, Guid viewId, Workspace w) => w.GetView(projectId, viewId));
-        views.MapPatch("/{viewId:guid}", (Guid projectId, Guid viewId, ViewPatch patch, Workspace w) =>
+        views.MapGet("/{viewId:guid}", (Guid projectId, Guid viewId, QueryService w) => w.GetView(projectId, viewId));
+        views.MapPatch("/{viewId:guid}", (Guid projectId, Guid viewId, ViewPatch patch, QueryService w) =>
             w.EditView(projectId, viewId, patch));
-        views.MapPost("/{viewId:guid}/copy", async (Guid projectId, Guid viewId, CopyView input, Workspace w) =>
+        views.MapPost("/{viewId:guid}/copy", async (Guid projectId, Guid viewId, CopyView input, QueryService w) =>
             TypedResults.Created($"/api/projects/{projectId}/views", await w.CopyView(projectId, viewId, input)));
-        views.MapDelete("/{viewId:guid}", async (Guid projectId, Guid viewId, Workspace w) =>
+        views.MapDelete("/{viewId:guid}", async (Guid projectId, Guid viewId, QueryService w) =>
         {
             await w.DeleteView(projectId, viewId);
             return Results.NoContent();
         });
 
         var integrations = project.MapGroup("/integrations");
-        integrations.MapGet("/", (Guid projectId, Workspace w) => w.ListIntegrations(projectId));
-        integrations.MapGet("/{source}", (Guid projectId, string source, Workspace w) => w.GetIntegration(projectId, source));
-        integrations.MapPut("/{source}", (Guid projectId, string source, IntegrationConfigRequest input, Workspace w) =>
+        integrations.MapGet("/", (Guid projectId, IntegrationService w) => w.ListIntegrations(projectId));
+        integrations.MapGet("/{source}", (Guid projectId, string source, IntegrationService w) => w.GetIntegration(projectId, source));
+        integrations.MapPut("/{source}", (Guid projectId, string source, IntegrationConfigRequest input, IntegrationService w) =>
             w.SaveIntegration(projectId, source, input));
-        integrations.MapDelete("/{source}", async (Guid projectId, string source, Workspace w) =>
+        integrations.MapDelete("/{source}", async (Guid projectId, string source, IntegrationService w) =>
         {
             await w.DeleteIntegration(projectId, source);
             return Results.NoContent();
         });
 
         var webhookEndpoints = project.MapGroup("/webhook-endpoints");
-        webhookEndpoints.MapGet("/", (Guid projectId, Workspace w) => w.ListWebhookEndpoints(projectId));
-        webhookEndpoints.MapPost("/", async (Guid projectId, WebhookEndpointRequest input, Workspace w) =>
+        webhookEndpoints.MapGet("/", (Guid projectId, IntegrationService w) => w.ListWebhookEndpoints(projectId));
+        webhookEndpoints.MapPost("/", async (Guid projectId, WebhookEndpointRequest input, IntegrationService w) =>
             TypedResults.Created($"/api/projects/{projectId}/webhook-endpoints", await w.CreateWebhookEndpoint(projectId, input)));
-        webhookEndpoints.MapPatch("/{id:guid}", (Guid projectId, Guid id, WebhookEndpointPatch patch, Workspace w) =>
+        webhookEndpoints.MapPatch("/{id:guid}", (Guid projectId, Guid id, WebhookEndpointPatch patch, IntegrationService w) =>
             w.UpdateWebhookEndpoint(projectId, id, patch));
-        webhookEndpoints.MapDelete("/{id:guid}", async (Guid projectId, Guid id, Workspace w) =>
+        webhookEndpoints.MapDelete("/{id:guid}", async (Guid projectId, Guid id, IntegrationService w) =>
         {
             await w.DeleteWebhookEndpoint(projectId, id);
             return Results.NoContent();
         });
 
-        project.MapGet("/webhook-deliveries", (Guid projectId, Workspace w) => w.ListWebhookDeliveries(projectId));
-        project.MapPost("/webhook-deliveries/{id:guid}/retry", (Guid projectId, Guid id, Workspace w) =>
+        project.MapGet("/webhook-deliveries", (Guid projectId, IntegrationService w) => w.ListWebhookDeliveries(projectId));
+        project.MapPost("/webhook-deliveries/{id:guid}/retry", (Guid projectId, Guid id, IntegrationService w) =>
             w.RetryWebhookDelivery(projectId, id));
-        project.MapGet("/external-events", (Guid projectId, Workspace w) => w.ListExternalEvents(projectId));
-        project.MapGet("/runs", (Guid projectId, Workspace w) => w.ListRuns(projectId));
+        project.MapGet("/external-events", (Guid projectId, IntegrationService w) => w.ListExternalEvents(projectId));
+        project.MapGet("/runs", (Guid projectId, IntegrationService w) => w.ListRuns(projectId));
 
         var fields = project.MapGroup("/fields");
-        fields.MapGet("/", async (Guid projectId, Workspace w) => (await w.Detail(projectId)).Fields);
-        fields.MapPost("/", (Guid projectId, NewField input, Workspace w) => w.AddField(projectId, input));
-        fields.MapPatch("/{id:guid}", (Guid projectId, Guid id, FieldPatch patch, Workspace w) =>
+        fields.MapGet("/", async (Guid projectId, ProjectService w) => (await w.Detail(projectId)).Fields);
+        fields.MapPost("/", (Guid projectId, NewField input, FieldService w) => w.AddField(projectId, input));
+        fields.MapPatch("/{id:guid}", (Guid projectId, Guid id, FieldPatch patch, FieldService w) =>
             w.EditField(projectId, id, patch));
         var choices = fields.MapGroup("/{id:guid}/choices");
-        choices.MapPost("/", (Guid projectId, Guid id, ChoicePatch patch, Workspace w) =>
+        choices.MapPost("/", (Guid projectId, Guid id, ChoicePatch patch, FieldService w) =>
             w.EditChoice(projectId, id, null, patch));
-        choices.MapPatch("/{choiceId:guid}", (Guid projectId, Guid id, Guid choiceId, ChoicePatch patch, Workspace w) =>
+        choices.MapPatch("/{choiceId:guid}", (Guid projectId, Guid id, Guid choiceId, ChoicePatch patch, FieldService w) =>
             w.EditChoice(projectId, id, choiceId, patch));
-        choices.MapGet("/{choiceId:guid}/impact", (Guid projectId, Guid id, Guid choiceId, Workspace w) =>
+        choices.MapGet("/{choiceId:guid}/impact", (Guid projectId, Guid id, Guid choiceId, FieldService w) =>
             w.Impact(projectId, id, choiceId));
-        choices.MapDelete("/{choiceId:guid}", (Guid projectId, Guid id, Guid choiceId, Guid? replacement, Workspace w) =>
+        choices.MapDelete("/{choiceId:guid}", (Guid projectId, Guid id, Guid choiceId, Guid? replacement, FieldService w) =>
             w.RemoveChoice(projectId, id, choiceId, replacement));
 
         var items = project.MapGroup("/items");
-        items.MapPost("/query", (Guid projectId, ItemQuery query, Workspace w) => w.Query(projectId, query));
-        items.MapGet("/", (Guid projectId, Workspace w, bool archived = false) => w.ListItems(projectId, archived));
-        items.MapPost("/", async (Guid projectId, NewItem input, Workspace w, HttpContext ctx) =>
+        items.MapPost("/query", (Guid projectId, ItemQuery query, QueryService w) => w.Query(projectId, query));
+        items.MapGet("/", (Guid projectId, ItemService w, bool archived = false) => w.ListItems(projectId, archived));
+        items.MapPost("/", async (Guid projectId, NewItem input, ItemService w, HttpContext ctx) =>
         {
             var i = Tagged(ctx, await w.CreateItem(projectId, input));
             return TypedResults.Created($"/api/projects/{projectId}/items/{i.Id}", i);
         });
         var item = items.MapGroup("/{id:guid}");
-        item.MapGet("/", async (Guid projectId, Guid id, Workspace w, HttpContext ctx) =>
+        item.MapGet("/", async (Guid projectId, Guid id, ItemService w, HttpContext ctx) =>
             Tagged(ctx, await w.GetItem(projectId, id)));
-        item.MapPatch("/", async (Guid projectId, Guid id, ItemPatch patch, Workspace w, HttpContext ctx) =>
+        item.MapPatch("/", async (Guid projectId, Guid id, ItemPatch patch, ItemService w, HttpContext ctx) =>
             Tagged(ctx, await w.EditItem(projectId, id, ctx.Request.Headers.IfMatch, patch)));
         foreach (var action in new[] { "archive", "restore" })
-            item.MapPost("/" + action, async (Guid projectId, Guid id, Workspace w, HttpContext ctx) =>
+            item.MapPost("/" + action, async (Guid projectId, Guid id, ItemService w, HttpContext ctx) =>
                 Tagged(ctx, await w.ArchiveItem(projectId, id, ctx.Request.Headers.IfMatch, action == "archive")));
-        item.MapPost("/move", async (Guid projectId, Guid id, MoveRequest input, Workspace w, HttpContext ctx) =>
+        item.MapPost("/move", async (Guid projectId, Guid id, MoveRequest input, ItemService w, HttpContext ctx) =>
         {
             var tag = ctx.Request.Headers.IfMatch.ToString();
-            if (string.IsNullOrWhiteSpace(tag) && input.Version is long version) tag = Workspace.Tag(version);
+            if (string.IsNullOrWhiteSpace(tag) && input.Version is long version) tag = ApplicationRules.Tag(version);
             return Tagged(ctx, await w.Move(projectId, id, tag, input));
         });
         item.MapPut("/fields/{fieldId:guid}", async (Guid projectId, Guid id, Guid fieldId, FieldInput input,
-            Workspace w, HttpContext ctx) =>
+            ItemService w, HttpContext ctx) =>
             Tagged(ctx, await w.Set(projectId, id, fieldId, ctx.Request.Headers.IfMatch, input.Read())));
-        item.MapDelete("/fields/{fieldId:guid}", async (Guid projectId, Guid id, Guid fieldId, Workspace w, HttpContext ctx) =>
+        item.MapDelete("/fields/{fieldId:guid}", async (Guid projectId, Guid id, Guid fieldId, ItemService w, HttpContext ctx) =>
             Tagged(ctx, await w.Set(projectId, id, fieldId, ctx.Request.Headers.IfMatch, null)));
-        item.MapGet("/comments", (Guid projectId, Guid id, Workspace w) => w.ListComments(projectId, id));
-        item.MapPost("/comments", async (Guid projectId, Guid id, NewComment input, Workspace w) =>
+        item.MapGet("/comments", (Guid projectId, Guid id, ItemService w) => w.ListComments(projectId, id));
+        item.MapPost("/comments", async (Guid projectId, Guid id, NewComment input, ItemService w) =>
             TypedResults.Created($"/api/projects/{projectId}/items/{id}/comments", await w.AddComment(projectId, id, input)));
-        item.MapGet("/activity", (Guid projectId, Guid id, Workspace w) => w.ListActivities(projectId, id));
-        item.MapGet("/runs", (Guid projectId, Guid id, Workspace w) => w.ListRuns(projectId, id));
+        item.MapGet("/activity", (Guid projectId, Guid id, ItemService w) => w.ListActivities(projectId, id));
+        item.MapGet("/runs", (Guid projectId, Guid id, IntegrationService w) => w.ListRuns(projectId, id));
 
         if (hasStatic)
         {
@@ -403,7 +409,7 @@ public static class ProjectsHost
 
     static ItemDto Tagged(HttpContext ctx, ItemDto item)
     {
-        ctx.Response.Headers.ETag = Workspace.Tag(item.Version);
+        ctx.Response.Headers.ETag = ApplicationRules.Tag(item.Version);
         return item;
     }
 
@@ -415,7 +421,7 @@ public static class ProjectsHost
             using var app = Build(filtered);
             using var scope = app.Services.CreateScope();
             scope.ServiceProvider.GetRequiredService<ProjectsDb>().Database.Migrate();
-            scope.ServiceProvider.GetRequiredService<Workspace>().EnsureDefaultViews().GetAwaiter().GetResult();
+            scope.ServiceProvider.GetRequiredService<QueryService>().EnsureDefaultViews().GetAwaiter().GetResult();
             return 0;
         }
         catch (Exception error)

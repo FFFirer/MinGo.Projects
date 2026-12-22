@@ -27,7 +27,7 @@ public record ToolError(string Code, string Recovery, string? Path);
 public record ToolResponse<T>(T? Result, ToolError? Error);
 public record EmptyRequest();
 
-public sealed class ToolContract(Workspace workspace, ToolRequestContext context, ToolAuditWriter audit)
+public sealed class ToolContract(ProjectAccess access, ProjectService projectService, IdentityService identityService, ItemService itemService, QueryService queryService, ToolRequestContext context, ToolAuditWriter audit)
 {
     static readonly JsonSerializerOptions Json = JsonSerializerOptions.Web;
     static readonly JsonSchemaExporterOptions Schema = new() { TreatNullObliviousAsNonNullable = true };
@@ -127,61 +127,61 @@ public sealed class ToolContract(Workspace workspace, ToolRequestContext context
                 return await Invoke<EmptyRequest,ProjectList>(input, async _ =>
                 {
                     // 令牌等同于签发账户：项目范围由当前成员资格决定，不再按令牌过滤。
-                    return new ProjectList(await workspace.List());
+                    return new ProjectList(await projectService.List());
                 });
             case "discover_fields":
                 return await Invoke<DiscoveryRequest,FieldDiscovery>(input, async r =>
                 {
-                    var project = await workspace.Detail(r.ProjectId);
-                    var role = await workspace.RequireProjectRole(r.ProjectId, "Viewer");
+                    var project = await projectService.Detail(r.ProjectId);
+                    var role = await access.RequireProjectRole(r.ProjectId, "Viewer");
                     var canWrite = (role is "Owner" or "Editor") && project.ArchivedAt == null;
                     return new FieldDiscovery(project.Fields, canWrite ? WriteOperations : ReadOperations);
                 });
             case "query_items":
                 return await Invoke<QueryRequest,QueryResult>(input, r =>
-                    workspace.Query(r.ProjectId, r.Query ?? throw new Fault("invalid_query")));
+                    queryService.Query(r.ProjectId, r.Query ?? throw new Fault("invalid_query")));
             case "create_item":
                 return await Invoke<CreateRequest,ItemDto>(input, r =>
-                    workspace.CreateItem(r.ProjectId, new NewItem(r.Title, r.Body)));
+                    itemService.CreateItem(r.ProjectId, new NewItem(r.Title, r.Body)));
             case "set_field":
                 return await Invoke<SetRequest,ItemDto>(input, r =>
-                    workspace.Set(r.ProjectId, r.ItemId, r.FieldId, Workspace.Tag(r.Version),
+                    itemService.Set(r.ProjectId, r.ItemId, r.FieldId, ApplicationRules.Tag(r.Version),
                         r.Value.ValueKind == JsonValueKind.Null ? null : r.Value));
             case "list_members":
                 return await Invoke<MemberListRequest,MemberList>(input, async r =>
                 {
-                    var members = await workspace.ListMembers(r.ProjectId);
-                    var userId = context.UserId ?? workspace.CurrentUserId ?? throw new Fault("unauthorized", 401);
+                    var members = await projectService.ListMembers(r.ProjectId);
+                    var userId = context.UserId ?? identityService.CurrentUserId ?? throw new Fault("unauthorized", 401);
                     return new MemberList(members, userId);
                 });
             case "get_item":
                 return await Invoke<ItemRequest,ItemDto>(input, r =>
-                    workspace.GetItem(r.ProjectId, r.ItemId));
+                    itemService.GetItem(r.ProjectId, r.ItemId));
             case "edit_item":
                 return await Invoke<EditItemRequest,ItemDto>(input, r =>
                 {
                     var patch = new ItemPatch(r.Title, r.Body) { ParentId = r.ParentId };
-                    return workspace.EditItem(r.ProjectId, r.ItemId, Workspace.Tag(r.Version), patch);
+                    return itemService.EditItem(r.ProjectId, r.ItemId, ApplicationRules.Tag(r.Version), patch);
                 });
             case "move_item":
                 return await Invoke<MoveItemRequest,ItemDto>(input, r =>
-                    workspace.Move(r.ProjectId, r.ItemId, Workspace.Tag(r.Version),
+                    itemService.Move(r.ProjectId, r.ItemId, ApplicationRules.Tag(r.Version),
                         new MoveRequest(r.FieldId, r.ChoiceId, r.AfterId, r.BeforeId)));
             case "list_comments":
                 return await Invoke<ItemRequest,CommentDto[]>(input, r =>
-                    workspace.ListComments(r.ProjectId, r.ItemId));
+                    itemService.ListComments(r.ProjectId, r.ItemId));
             case "add_comment":
                 return await Invoke<AddCommentRequest,CommentDto>(input, r =>
-                    workspace.AddComment(r.ProjectId, r.ItemId, new NewComment(r.Body)));
+                    itemService.AddComment(r.ProjectId, r.ItemId, new NewComment(r.Body)));
             case "list_activities":
                 return await Invoke<ItemRequest,ActivityDto[]>(input, r =>
-                    workspace.ListActivities(r.ProjectId, r.ItemId));
+                    itemService.ListActivities(r.ProjectId, r.ItemId));
             case "archive_item":
                 return await Invoke<ArchiveItemRequest,ItemDto>(input, r =>
-                    workspace.ArchiveItem(r.ProjectId, r.ItemId, Workspace.Tag(r.Version), true));
+                    itemService.ArchiveItem(r.ProjectId, r.ItemId, ApplicationRules.Tag(r.Version), true));
             case "restore_item":
                 return await Invoke<ArchiveItemRequest,ItemDto>(input, r =>
-                    workspace.ArchiveItem(r.ProjectId, r.ItemId, Workspace.Tag(r.Version), false));
+                    itemService.ArchiveItem(r.ProjectId, r.ItemId, ApplicationRules.Tag(r.Version), false));
             default:
                 throw new Fault("unknown_tool");
         }
