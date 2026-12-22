@@ -2,7 +2,7 @@
 
 [提案索引](proposals.md) · 2026-12-22 · P0-01–P0-19 已实施、验收并归档，验收见 [P5 验证记录](../quality/p5-verification.md) 与 [P5 使用说明](../guides/p5-ui.md)
 
-按功能独立提案、实现、验收和归档。P0 共 19 项，P1 共 14 项，均纳入实施计划。这里的优先级编号与仓库历史测试套件 P1–P4 分开使用。原 P5A–F 阶段包已拆分，以下清单是唯一任务入口。
+按功能独立提案、实现、验收和归档。P0 共 19 项（另含 1 项 P0-06 后续调整），P1 共 14 项，均纳入实施计划。这里的优先级编号与仓库历史测试套件 P1–P4 分开使用。原 P5A–F 阶段包已拆分，以下清单是唯一任务入口。
 
 ## P0 核心改造
 
@@ -27,6 +27,7 @@
 | P0-17 | [操作反馈与空状态](../../openspec/changes/archive/2026-12-22-p5-p0-interaction-feedback/proposal.md) | P0-01 | [设计](../../openspec/changes/archive/2026-12-22-p5-p0-interaction-feedback/design.md) · [规格](../../openspec/changes/archive/2026-12-22-p5-p0-interaction-feedback/specs/interaction-feedback/spec.md) · [任务](../../openspec/changes/archive/2026-12-22-p5-p0-interaction-feedback/tasks.md) |
 | P0-18 | [全站基础响应式适配](../../openspec/changes/archive/2026-12-22-p5-p0-responsive-layout/proposal.md) | P0-07、P0-08、P0-09、P0-10、P0-11、P0-14、P0-17 | [设计](../../openspec/changes/archive/2026-12-22-p5-p0-responsive-layout/design.md) · [规格](../../openspec/changes/archive/2026-12-22-p5-p0-responsive-layout/specs/responsive-layout/spec.md) · [任务](../../openspec/changes/archive/2026-12-22-p5-p0-responsive-layout/tasks.md) |
 | P0-19 | [版本冲突与草稿保护](../../openspec/changes/archive/2026-12-22-p5-p0-conflict-reload/proposal.md) | P0-14 | [设计](../../openspec/changes/archive/2026-12-22-p5-p0-conflict-reload/design.md) · [规格](../../openspec/changes/archive/2026-12-22-p5-p0-conflict-reload/specs/live-updates/spec.md) · [任务](../../openspec/changes/archive/2026-12-22-p5-p0-conflict-reload/tasks.md) |
+| P0-06 后续 | [设置页外壳全宽](../../openspec/changes/archive/2026-12-22-p5-p0-settings-full-width/proposal.md) | P0-06 | [设计](../../openspec/changes/archive/2026-12-22-p5-p0-settings-full-width/design.md) · [规格](../../openspec/changes/archive/2026-12-22-p5-p0-settings-full-width/specs/settings-shell/spec.md) · [任务](../../openspec/changes/archive/2026-12-22-p5-p0-settings-full-width/tasks.md) |
 
 ## P1 增强功能
 
