@@ -246,6 +246,52 @@ try
     Check(reconnect.StatusCode == HttpStatusCode.NotFound, "removed member SSE reconnect rejected");
     Console.WriteLine("PASS 3C conflict snapshot, authorized SSE, removal closes stream");
 
+    // P5 server contract: computed admin capability, admin API guard and quick-create field overrides.
+    var ownerStatus = await Json(ownerHttp.GetAsync(baseUrl + "/api/auth/status"));
+    var editorStatus = await Json(editorHttp.GetAsync(baseUrl + "/api/auth/status"));
+    Check(ownerStatus["isAdmin"]!.GetValue<bool>() && !editorStatus["isAdmin"]!.GetValue<bool>(),
+        "auth status exposes computed IsAdmin capability");
+    var adminCaps = await Api(ownerHttp, baseUrl, "GET", "/api/admin/capabilities");
+    Check(adminCaps["isAdmin"]!.GetValue<bool>() && adminCaps["account"]!["username"]!.ToString() == "owner" &&
+        adminCaps["groups"]!.AsArray().Any(g => g!["id"]!.ToString() == "overview"), "admin capabilities from session");
+    var deniedAdmin = await Api(editorHttp, baseUrl, "GET", "/api/admin/capabilities", null, 403);
+    Check(deniedAdmin["code"]!.ToString() == "forbidden" && deniedAdmin["account"] == null && deniedAdmin["groups"] == null,
+        "project owner denied admin API without sensitive data");
+    using (var anonAdmin = Client(baseUrl))
+    {
+        using var response = await anonAdmin.GetAsync(baseUrl + "/api/admin/capabilities");
+        Check(response.StatusCode == HttpStatusCode.Unauthorized, "anonymous admin API denied");
+    }
+    var overridden = await Api(ownerClient, ownerClientUrl, "POST", $"/api/projects/{pid}/items",
+        new { title = "Override", values = new Dictionary<string, object?> { [statusId] = statusChoices[1] } }, 201);
+    Check(overridden["values"]!.AsArray().Any(v => v!["fieldId"]!.ToString() == statusId && v["value"]!.ToString() == statusChoices[1]),
+        "create item explicit field value overrides status default");
+    var optionalField = await Api(ownerClient, ownerClientUrl, "POST", $"/api/projects/{pid}/fields/",
+        new { key = "quick_optional", name = "Quick Optional", type = "SingleSelect", choices = new[] { "A", "B" } }, 200);
+    var optionalId = optionalField["id"]!.ToString();
+    var optionalChoice = optionalField["choices"]![0]!["id"]!.ToString();
+    await Api(ownerClient, ownerClientUrl, "PATCH", $"/api/projects/{pid}/fields/{optionalId}",
+        new { defaultValue = optionalChoice }, 200);
+    var cleared = await Api(ownerClient, ownerClientUrl, "POST", $"/api/projects/{pid}/items",
+        new { title = "Cleared", values = new Dictionary<string, object?> { [optionalId] = null } }, 201);
+    Check(!cleared["values"]!.AsArray().Any(v => v!["fieldId"]!.ToString() == optionalId),
+        "create item explicit null clears optional default");
+    var countBeforeBad = (await Api(ownerClient, ownerClientUrl, "GET", $"/api/projects/{pid}/items")).AsArray().Count;
+    var badStatus = await Api(ownerClient, ownerClientUrl, "POST", $"/api/projects/{pid}/items",
+        new { title = "BadOverride", values = new Dictionary<string, object?> { [statusId] = null } }, 400);
+    Check(badStatus["code"]!.ToString() == "status_required" &&
+        (await Api(ownerClient, ownerClientUrl, "GET", $"/api/projects/{pid}/items")).AsArray().Count == countBeforeBad,
+        "required status cannot be cleared by quick-create override");
+    var badValuesArray = await Api(ownerClient, ownerClientUrl, "POST", $"/api/projects/{pid}/items",
+        new { title = "BadValuesArray", values = new[] { "not-an-object" } }, 400);
+    Check(badValuesArray["code"]!.ToString() == "invalid_input", "non-object values array returns type error");
+    var badValuesString = await Api(ownerClient, ownerClientUrl, "POST", $"/api/projects/{pid}/items",
+        new { title = "BadValuesString", values = "not-an-object" }, 400);
+    Check(badValuesString["code"]!.ToString() == "invalid_input", "non-object values string returns type error");
+    Check((await Api(ownerClient, ownerClientUrl, "GET", $"/api/projects/{pid}/items")).AsArray().Count == countBeforeBad,
+        "invalid values request creates no work item");
+    Console.WriteLine("PASS P5 admin capability guard and quick-create field overrides");
+
     // 3D: backup/restore, persisted keys, same-origin static hosting, health and migration gate.
     var webRoot = Path.Combine(folder.FullName, "web");
     Directory.CreateDirectory(webRoot);

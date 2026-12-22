@@ -177,6 +177,8 @@ public static class ProjectsHost
         app.MapPost("/api/users", async (NewUserRequest input, Workspace w) =>
             TypedResults.Created("/api/users", await w.CreateUser(input)));
 
+        app.MapGet("/api/admin/capabilities", (Workspace w) => w.AdminCapabilities());
+
         var tokens = app.MapGroup("/api/tokens");
         tokens.MapGet("/", (Workspace w) => w.ListToolTokens());
         tokens.MapPost("/", async (NewToolTokenRequest input, Workspace w) =>

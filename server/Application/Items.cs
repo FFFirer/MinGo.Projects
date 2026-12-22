@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace MinGo.Projects.Application;
 
-public record NewItem(string Title, string Body = "");
+public record NewItem(string Title, string Body = "", System.Text.Json.JsonElement? Values = null);
 public record ItemPatch(string? Title, string? Body) { public JsonElement ParentId { get; init; } }
 public record ValueDto(Guid FieldId, Guid? ChoiceId, object Value);
 public record ItemDto(Guid Id, Guid ProjectId, int Number, string Rank, Guid? ParentId, string Title, string Body,
@@ -49,6 +49,26 @@ public partial class Workspace
             members = await MemberIds(p.Id);
         foreach (var f in p.Fields.Where(f => !f.Disabled && f.DefaultJson != null))
             SetValue(item, f, JsonSerializer.Deserialize<JsonElement>(f.DefaultJson!), members);
+        if (input.Values is JsonElement valuesElement)
+        {
+            if (valuesElement.ValueKind != JsonValueKind.Object) throw new Fault("invalid_input");
+            foreach (var property in valuesElement.EnumerateObject())
+            {
+                if (!Guid.TryParse(property.Name, out var fieldId)) throw new Fault("invalid_field");
+                var f = p.Fields.SingleOrDefault(x => x.Id == fieldId) ?? throw new Fault("invalid_field");
+                if (f.Disabled) throw new Fault("field_disabled");
+                if (property.Value.ValueKind == JsonValueKind.Null)
+                {
+                    if (f.Key == "status") throw new Fault("status_required");
+                    item.Values.RemoveAll(v => v.FieldId == f.Id);
+                }
+                else
+                {
+                    var fieldMembers = f.Type == "User" ? members ??= await MemberIds(p.Id) : null;
+                    SetValue(item, f, property.Value, fieldMembers);
+                }
+            }
+        }
         db.Items.Add(item);
         LogActivity(p, item.Id, "item.created", null, null, null,
             new { item.Number, item.Title, item.Body }, "创建工作项");

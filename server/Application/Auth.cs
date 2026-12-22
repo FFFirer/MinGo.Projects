@@ -15,7 +15,9 @@ public record UserDto(Guid Id, string Username, string DisplayName);
 public record SetupRequest(string Username, string DisplayName, string Password);
 public record LoginRequest(string Username, string Password);
 public record NewUserRequest(string Username, string DisplayName, string Password);
-public record AuthStatus(bool Initialized, UserDto? User);
+public record AuthStatus(bool Initialized, UserDto? User, bool IsAdmin);
+public record AdminGroupDto(string Id, string Name);
+public record AdminCapabilitiesDto(bool IsAdmin, AdminGroupDto[] Groups, UserDto Account);
 public record MemberDto(Guid UserId, string Username, string DisplayName, string Role);
 public record AddMemberRequest(string Username, string Role);
 public record MemberPatch(string Role);
@@ -83,12 +85,33 @@ public partial class Workspace
     {
         var initialized = await db.Users.AnyAsync();
         UserDto? user = null;
+        var isAdmin = false;
         if (current.UserId is Guid id)
         {
             var account = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == id);
-            if (account != null) user = new UserDto(account.Id, account.Username, account.DisplayName);
+            if (account != null)
+            {
+                user = new UserDto(account.Id, account.Username, account.DisplayName);
+                isAdmin = account.IsAdmin;
+            }
         }
-        return new AuthStatus(initialized, user);
+        return new AuthStatus(initialized, user, isAdmin);
+    }
+
+    public async Task<AdminCapabilitiesDto> AdminCapabilities()
+    {
+        await RequireAdmin();
+        var status = await AuthStatus();
+        var account = status.User ?? throw new Fault("unauthorized", 401);
+        return new AdminCapabilitiesDto(true,
+            [new AdminGroupDto("overview", "系统概览")], account);
+    }
+
+    public async Task RequireAdmin()
+    {
+        if (current.UserId is not Guid userId) throw new Fault("unauthorized", 401);
+        if (!await db.Users.AnyAsync(u => u.Id == userId && u.IsAdmin))
+            throw new Fault("forbidden", 403);
     }
 
     public async Task<UserDto> Setup(SetupRequest input)
