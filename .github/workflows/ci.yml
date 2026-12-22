@@ -76,8 +76,12 @@ jobs:
           asset=$(sed -nE 's/.*<script[^>]* src="([^"]+)".*/\1/p' index.html | head -n 1)
           test -n "$asset"
           curl -fsS "$url$asset" -o /dev/null -w '%{content_type}\n' | grep -E '^(text|application)/javascript'
-          curl -fsS "$url/api/auth/status" | jq -e 'type == "object"'
-          test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/api/auth/status/missing")" = 404
+          curl -fsS "$url/api/v1/auth/status" | jq -e 'type == "object" and has("initialized")'
+          for path in /api/auth/status /api/projects /api/v2/projects /api/v1/auth/status/missing; do
+            test "$(curl -sS -D problem.headers -o problem.json -w '%{http_code}' "$url$path")" = 404
+            grep -qi '^content-type: application/problem+json' problem.headers
+            jq -e --arg path "$path" '.status == 404 and .instance == $path and .code == "not_found" and (.type | type == "string") and (.title | type == "string") and (.traceId | type == "string")' problem.json
+          done
       - name: Save verified release image
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         run: docker save mingo-projects:ci -o release-image.tar
