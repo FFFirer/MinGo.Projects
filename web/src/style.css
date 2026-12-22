@@ -175,7 +175,9 @@ input:disabled, select:disabled, textarea:disabled { background: var(--surface-2
 }
 .project-switch-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-switch-menu { left: 0; top: 38px; width: min(360px, calc(100vw - 24px)); display: flex; flex-direction: column; gap: 8px; }
-.project-search { min-width: 0; flex: 1; height: 32px; }
+/* 选择器需比 .search-box 更具体：.search-box 的 flex: 1 1 200px 在列向 flex 容器里
+   会把 flex-basis 当成高度，使搜索框被撑成 200px 高。此处固定为 32px 不参与伸缩。 */
+.project-switch-menu .project-search { flex: none; min-width: 0; height: 32px; }
 .project-options { display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow-y: auto; }
 .project-option { display: flex; align-items: center; gap: 7px; padding: 7px 8px; border-radius: 6px; color: var(--ink); }
 .project-option:hover, .project-option[aria-current="true"] { background: var(--selected); }
