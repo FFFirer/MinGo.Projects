@@ -1,6 +1,6 @@
 # MCP 工具契约使用说明
 
-对应变更 [1F MCP 工具契约](../../openspec/changes/archive/2026-12-19-p1f-mcp-contract/proposal.md)、需求 R12。P1 只交付进程内工具契约与测试样例，不注册公开 MCP 传输；令牌签发、授权、外部调用与扩展工作项工具已在 [4A Agent 与 CLI](../../openspec/changes/p4a-agent-access/proposal.md) 开放，当前完整接入、权限、审计与 CLI 说明见 [Agent 与 CLI 接入使用说明](agent-access.md)。本文保留 1F 五个工具的兼容契约说明。
+对应变更 [1F MCP 工具契约](../../openspec/changes/archive/2026-12-19-p1f-mcp-contract/proposal.md)、需求 R12。P1 只交付进程内工具契约与测试样例，不注册公开 MCP 传输；令牌签发、授权、外部调用与扩展工作项工具已在 [4A Agent 与 CLI](../../openspec/changes/archive/2026-12-22-p4a-agent-access/proposal.md) 开放，当前完整接入、权限、审计与 CLI 说明见 [Agent 与 CLI 接入使用说明](agent-access.md)。本文保留 1F 五个工具的兼容契约说明。
 
 ## 工具列表
 

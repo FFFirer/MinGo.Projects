@@ -1,6 +1,6 @@
 # P5 P0-01–P0-19 验证记录
 
-记录日期：2026-12-22。范围：[P5 实施计划](../plan/p5-ui.md) 的 P0 核心改造 19 项（P0-01 至 P0-19）。P1 增强项按计划未实施。前端保留 SolidJS 2.0.5、Tailwind CSS 4、DaisyUI 5、Lucide；服务端保持当前 API 契约，仅补充会话 `isAdmin`/管理能力接口与创建时显式字段覆盖。由主代理最终验收后分组提交，OpenSpec 暂未归档。
+记录日期：2026-12-22。范围：[P5 实施计划](../plan/p5-ui.md) 的 P0 核心改造 19 项（P0-01 至 P0-19）。P1 增强项按计划未实施。前端保留 SolidJS 2.0.5、Tailwind CSS 4、DaisyUI 5、Lucide；服务端保持当前 API 契约，仅补充会话 `isAdmin`/管理能力接口与创建时显式字段覆盖。由主代理最终验收后分组提交，OpenSpec 已于 2026-12-22 归档。
 
 ## 逐项实现与验证
 
@@ -104,7 +104,7 @@ node tests/e2e/run.mjs -> P5 unit 与全部 P5/P2/P3 浏览器回归通过（含
 - 工作项与字段按 P0-17 保持原归档/停用语义，不提供永久删除；`/admin` 旧链接保留为可达入口但不暴露令牌或系统数据。
 - 本地字体为随仓库分发的 `web/public/InterVariable.woff2`（SIL OFL 1.1，许可证 `web/public/Inter-OFL.txt`），构建随 `dist` 输出，不依赖系统预装字体或外网。
 - 确认框/表格/看板的交互基于可访问名称与稳定 `data-*` 属性；截图仅代表所用测试夹具与主题尺寸，完整状态断言见 `tests/e2e/run.mjs` 与 `tests/unit/p5.mjs`。
-- 主代理已完成最终独立验收并分组提交；OpenSpec 暂未归档。
+- 主代理已完成最终独立验收并分组提交；OpenSpec 已于 2026-12-22 归档。
 
 ## 主代理最终独立验收
 

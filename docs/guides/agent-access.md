@@ -1,6 +1,6 @@
 # Agent 与 CLI 接入使用说明
 
-对应变更 [4A Agent 与 CLI](../../openspec/changes/p4a-agent-access/proposal.md)、需求 R12。P4A 把已有 Workspace 工作项操作开放给受控的外部调用方，提供继承签发账户权限的个人工具令牌、真实 MCP Streamable HTTP 入口、CLI 与调用审计。
+对应变更 [4A Agent 与 CLI](../../openspec/changes/archive/2026-12-22-p4a-agent-access/proposal.md)、需求 R12。P4A 把已有 Workspace 工作项操作开放给受控的外部调用方，提供继承签发账户权限的个人工具令牌、真实 MCP Streamable HTTP 入口、CLI 与调用审计。
 
 Agent 在何处运行、如何选择下一步、如何执行或判断交付均由外部决定。本仓库不包含 Agent 账户、运行时、会话、调度、工作流编排或交付模型；所有工具只调用现有工作项用例，权限、版本、活动与实时通知语义与浏览器 API 一致。
 
