@@ -66,13 +66,13 @@ export function SystemSettingsPage() {
   }
   const returnLabel = () => projects()[0] ? "返回项目" : "返回项目列表"
 
-  return <Show when={!loading()} fallback={<NavPage>
+  return <Show when={!loading()} fallback={<NavPage class="settings-page-shell">
     <div class="auth-loading" role="status">
       <Spinner label="正在加载系统管理" /><span>正在加载系统管理…</span>
     </div>
   </NavPage>}>
     <Show when={!error() && capabilities()} fallback={
-      <NavPage>
+      <NavPage class="settings-page-shell">
         <ErrorState title="无权访问系统管理"
           message={error() && error() !== "forbidden" ? error() : "系统管理仅限全局管理员；当前账户没有可访问的系统分组。"}
           backHref="/" backLabel="返回项目列表"

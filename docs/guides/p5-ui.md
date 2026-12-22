@@ -19,7 +19,7 @@
 
 ## 设置侧栏与路由（P0-06）
 
-三类设置共用 `SettingsLayout` 侧栏（桌面宽 220px，整体最大宽 1120px 且在视口中居中，选中项浅灰底 + 2px 左边线并随前景色反转）与返回入口：
+三类设置共用 `SettingsLayout` 侧栏（桌面宽 220px，整体占满可用宽度且不设最大宽限制，选中项浅灰底 + 2px 左边线并随前景色反转）与返回入口：
 
 - 个人设置：`/settings/personal/appearance`、`/settings/personal/shortcuts`、`/settings/personal/tokens`
 - 项目设置：`/projects/{projectId}/settings/general|fields|members|views|danger`

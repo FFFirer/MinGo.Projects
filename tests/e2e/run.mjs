@@ -1311,14 +1311,14 @@ async function scenarioP5SettingsAdmin(page) {
       activeLine: active ? getComputedStyle(active).borderLeftWidth : "",
       activeCount: document.querySelectorAll(".settings-nav-link[aria-current='page']").length,
       returnLink: document.querySelector(".settings-return")?.getAttribute("href"),
-      viewportWidth: window.innerWidth,
-      shellLeft: rect ? rect.left : -1,
-      shellRight: rect ? rect.right : -1
+      clientWidth: document.documentElement.clientWidth,
+      shellWidth: rect ? rect.width : -1,
+      shellLeft: rect ? rect.left : -1
     }
   })
-  check(shell.maxWidth === "1120px", `settings shell max width 1120: ${shell.maxWidth}`)
-  check(shell.viewportWidth - shell.shellRight === shell.shellLeft,
-    `settings shell centered in viewport: left ${shell.shellLeft} right ${shell.viewportWidth - shell.shellRight}`)
+  check(shell.maxWidth === "none", `settings shell has no max width: ${shell.maxWidth}`)
+  check(shell.shellWidth === shell.clientWidth && shell.shellLeft === 0,
+    `settings shell fills viewport width: width ${shell.shellWidth} client ${shell.clientWidth} left ${shell.shellLeft}`)
   check(shell.sidebarWidth === 220, `settings sidebar 220px: ${shell.sidebarWidth}`)
   check(shell.activeLine === "2px" && shell.activeCount === 1, "one active settings group with left accent line")
   check(shell.returnLink === `/projects/${project.id}`, "project settings has return entry")

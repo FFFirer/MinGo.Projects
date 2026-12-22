@@ -320,8 +320,8 @@ input:disabled, select:disabled, textarea:disabled { background: var(--surface-2
 
 /* Settings */
 .settings-page { min-height: 100dvh; background: var(--bg-page); color: var(--ink); }
-/* 设置页整体居中：最大宽 1120px，视口 ≥1120px 时两侧留出等宽空白，不再铺满全屏 */
-.settings-shell { max-width: 1120px; margin: 0 auto; padding: 22px 20px 40px; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 24px; align-items: start; }
+/* 设置页整体占满可用宽度：不设最大宽、不居中，侧栏固定 220px，内容列自适应 */
+.settings-shell { padding: 22px 20px 40px; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 24px; align-items: start; }
 .settings-mobile-bar { display: none; }
 .settings-sidebar { background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-card); padding: 12px 10px; position: sticky; top: 16px; width: 220px; }
 .settings-sidebar nav { display: flex; flex-direction: column; gap: 2px; }
@@ -338,6 +338,10 @@ input:disabled, select:disabled, textarea:disabled { background: var(--surface-2
 }
 .settings-content { min-width: 0; display: flex; flex-direction: column; gap: 15px; }
 .settings-content > h2 { font-size: 20px; letter-spacing: -.02em; }
+/* 设置页内的错误态同样占满内容列，不再限宽居中 */
+.settings-content .error-state { max-width: none; margin: 0; }
+/* 系统管理加载态与无权态的整页外壳同样占满宽度 */
+.settings-page-shell { max-width: none; margin: 0; padding: 22px 20px 40px; }
 .settings-section { display: flex; flex-direction: column; gap: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); padding: 18px; }
 .settings-section > h2 { font-size: 17px; font-weight: 650; }
 .settings-section > h3 { font-size: 15px; font-weight: 600; }
