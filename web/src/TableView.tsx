@@ -3,6 +3,7 @@ import { MoreHorizontal, Pencil, Plus, createElement } from "lucide"
 import { api, ApiError, errorMessage, type Field, type Item, type Member, type Project, type ViewConfig } from "./api"
 import { displayFieldValue, fieldValue } from "./query"
 import { Spinner, isImeEvent } from "./ui"
+import { AnchoredMenu } from "./AnchoredMenu"
 
 type Editing = { itemId: string; column: string; draft: string | string[]; version: number }
 type CellError = { itemId: string; column: string; message: string; conflict?: boolean }
@@ -360,29 +361,22 @@ export function TableView(props: {
                             setRowMenu(rowMenu() === item().id ? null : item().id)
                           }}>{createElement(MoreHorizontal)}</button>
                         <Show when={rowMenu() === item().id}>
-                          <div class="row-menu-scrim" onClick={() => { setRowMenu(null); queueMicrotask(() => menuTrigger?.focus()) }} />
-                          <div class="popover row-menu" aria-label={`${item().title} 操作菜单`}
-                            ref={el => queueMicrotask(() => (el.querySelector("button") as HTMLElement | null)?.focus())}
-                            onKeyDown={e => {
-                              if (e.key === "Escape") {
-                                e.preventDefault(); e.stopPropagation()
-                                setRowMenu(null); queueMicrotask(() => menuTrigger?.focus())
-                              }
-                            }}>
-                            <button type="button" class="menu-item"
+                          <AnchoredMenu anchor={menuTrigger!} label={`${item().title} 操作菜单`}
+                            onClose={() => setRowMenu(null)}>
+                            <button type="button" class="menu-item" role="menuitem"
                               onClick={() => { setRowMenu(null); startEdit(item(), "title") }}>
                               {createElement(Pencil)}编辑标题
                             </button>
-                            <button type="button" class="menu-item"
-                              onClick={e => {
-                                const row = (e.currentTarget as HTMLElement).closest("tr")
+                            <button type="button" class="menu-item" role="menuitem"
+                              onClick={() => {
+                                const row = menuTrigger?.closest("tr")
                                 const titleTrigger = row?.querySelector<HTMLElement>(".title-button")
                                 setRowMenu(null)
-                                openMenuItem(item(), titleTrigger ?? (e.currentTarget as HTMLElement))
+                                openMenuItem(item(), titleTrigger ?? menuTrigger!)
                               }}>
                               打开详情
                             </button>
-                          </div>
+                          </AnchoredMenu>
                         </Show>
                       </div>
                     </Show>

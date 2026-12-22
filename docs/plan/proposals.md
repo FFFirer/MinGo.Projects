@@ -46,3 +46,7 @@ P1–P3 的 15 个工作包已归档，现行规格见 [OpenSpec 规格库](../.
 - [应用服务模块化](../../openspec/changes/modularize-application/proposal.md) · [设计](../../openspec/changes/modularize-application/design.md) · [规格](../../openspec/changes/modularize-application/specs/application-modules/spec.md) · [任务](../../openspec/changes/modularize-application/tasks.md)
 
 在仓库根目录执行 `openspec validate --all --strict` 校验现行规格及待定提案。执行 `openspec list` 查看未归档变更。
+
+## 界面缺陷修复
+
+- [表格行菜单浮层修复](../../openspec/changes/archive/2026-12-23-fix-table-menu-overlay/proposal.md)（2026-12-23 已归档）：保留内部滚动并解除菜单裁剪，统一定位、层级及焦点规则，见[浮层设计指南](../design/overlays.md)。

@@ -56,6 +56,8 @@ Projects 管理工作项及其业务状态。外部系统可通过标准接口�
 
 ## 工程与界面
 
+浮层的挂载、定位、层级和键盘交互统一遵循[浮层设计指南](overlays.md)。
+
 采用 .NET 10、ASP.NET Core、EF Core 10 与 SQLite 的模块化单体。当前原型按目录分隔领域与持久化。后续分离 Domain、Application、Infrastructure、API、MCP，依赖指向领域，HTTP 与 MCP 调同一应用用例。单进程单库，按查询负载再评估额外服务。
 
 前端采用 SolidJS 2.0、@solidjs/web、@solidjs/vite-plugin、TypeScript、Vite、Tailwind CSS 4 与 daisyUI 5。使用 @solidjs/router 2 承载后续项目、视图与工作项深链。图标统一从 lucide 导入 SVG，避免引入依赖 Solid 1 的组件包。

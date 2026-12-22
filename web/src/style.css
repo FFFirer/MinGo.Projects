@@ -40,6 +40,13 @@
   --card-bg: #ffffff;
   --shadow: 0 1px 2px rgba(17, 24, 39, .06);
   --shadow-pop: 0 10px 30px rgba(17, 24, 39, .14);
+  /* Global layer order; floating menus must also escape clipping ancestors. */
+  --layer-nav: 40;
+  --layer-popover-scrim: 55;
+  --layer-popover: 60;
+  --layer-drawer: 70;
+  --layer-modal: 80;
+  --layer-toast: 100;
   --dur-menu: 120ms;
   --dur-modal: 150ms;
   --dur-drawer: 200ms;
@@ -152,7 +159,7 @@ input:disabled, select:disabled, textarea:disabled { background: var(--surface-2
 
 /* Layout */
 .app-shell { display: flex; flex-direction: column; height: 100dvh; min-height: 0; overflow: hidden; }
-.workspace-nav { flex: none; background: var(--surface); border-bottom: 1px solid var(--line); position: relative; z-index: 40; }
+.workspace-nav { flex: none; background: var(--surface); border-bottom: 1px solid var(--line); position: relative; z-index: var(--layer-nav); }
 .nav-primary {
   height: 48px; padding: 0 20px;
   display: flex; align-items: center; gap: 8px; min-width: 0;
@@ -220,8 +227,8 @@ input:disabled, select:disabled, textarea:disabled { background: var(--surface-2
 }
 .menu-item:hover:not(:disabled) { background: var(--selected); }
 .menu-separator { height: 1px; background: var(--line); margin: 3px 0; }
-.popover-scrim { position: fixed; inset: 0; z-index: 55; }
-.popover { position: absolute; z-index: 60; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); box-shadow: var(--shadow-pop); padding: 10px; animation: menu-in var(--dur-menu) ease-out; }
+.popover-scrim { position: fixed; inset: 0; z-index: var(--layer-popover-scrim); }
+.popover { position: absolute; z-index: var(--layer-popover); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); box-shadow: var(--shadow-pop); padding: 10px; animation: menu-in var(--dur-menu) ease-out; }
 .account-menu, .project-switch-menu, .view-more-menu { z-index: 70; }
 .popover-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .popover-row input { flex: 1; min-width: 100px; }
@@ -419,9 +426,8 @@ input:disabled, select:disabled, textarea:disabled { background: var(--surface-2
 .title-cell:hover .row-edit-btn, .title-cell:hover .row-menu-btn,
 .title-cell:focus-within .row-edit-btn, .title-cell:focus-within .row-menu-btn { opacity: 1; }
 .row-menu-wrap { position: relative; display: inline-flex; }
-.row-menu-scrim { position: fixed; inset: 0; z-index: 25; }
-.row-menu { right: 0; top: 28px; z-index: 30; min-width: 150px; display: flex; flex-direction: column; gap: 2px; }
-.row-menu .menu-item { white-space: nowrap; }
+.anchored-menu { position: fixed; right: auto; min-width: min(150px, calc(100vw - 16px)); width: max-content; overflow: auto; visibility: hidden; display: flex; flex-direction: column; gap: 2px; }
+.anchored-menu .menu-item { flex: none; white-space: normal; overflow-wrap: anywhere; }
 .load-more-wrap { display: flex; justify-content: center; padding: 8px 0 2px; }
 .quick-add-form { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
 .quick-add { display: flex; align-items: center; gap: 6px; padding: 0 6px; width: 100%; min-height: 36px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface); }
@@ -458,7 +464,7 @@ input:disabled, select:disabled, textarea:disabled { background: var(--surface-2
 .column-quick-add .icon-btn { width: 30px; height: 30px; }
 
 /* Drawer */
-.drawer-backdrop { position: fixed; inset: 0; z-index: 60; background: rgba(17, 24, 39, .3); display: flex; justify-content: flex-end; }
+.drawer-backdrop { position: fixed; inset: 0; z-index: var(--layer-drawer); background: rgba(17, 24, 39, .3); display: flex; justify-content: flex-end; }
 html[data-theme="dark"] .drawer-backdrop { background: rgba(0, 0, 0, .55); }
 .detail-drawer {
   width: min(520px, 100vw); height: 100dvh; background: var(--surface);
@@ -531,7 +537,7 @@ html[data-theme="dark"] .markdown pre { background: #0b0d10; color: #e5e7eb; }
 .editor-actions { display: flex; justify-content: flex-start; }
 
 /* Shell overlays */
-.modal-backdrop { position: fixed; inset: 0; z-index: 80; background: rgba(17, 24, 39, .3); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.modal-backdrop { position: fixed; inset: 0; z-index: var(--layer-modal); background: rgba(17, 24, 39, .3); display: flex; align-items: center; justify-content: center; padding: 16px; }
 html[data-theme="dark"] .modal-backdrop { background: rgba(0, 0, 0, .6); }
 .modal-panel {
   width: min(760px, 100%); max-height: min(88dvh, 860px); background: var(--surface); color: var(--ink);
@@ -568,7 +574,7 @@ summary { cursor: pointer; }
 /* Feedback */
 .spinner { width: 16px; height: 16px; border: 2px solid var(--line-strong); border-top-color: var(--ink); border-radius: 50%; display: inline-block; animation: spin .7s linear infinite; flex: none; }
 .spinner.small { width: 14px; height: 14px; }
-.toast-host { position: fixed; right: 16px; bottom: 16px; z-index: 100; display: flex; flex-direction: column; gap: 8px; max-width: min(360px, calc(100vw - 32px)); }
+.toast-host { position: fixed; right: 16px; bottom: 16px; z-index: var(--layer-toast); display: flex; flex-direction: column; gap: 8px; max-width: min(360px, calc(100vw - 32px)); }
 .toast { display: flex; align-items: center; justify-content: space-between; gap: 8px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); border-radius: var(--radius-card); padding: 8px 10px; box-shadow: var(--shadow-pop); animation: menu-in var(--dur-menu) ease-out; }
 .toast > span { display: flex; align-items: center; gap: 7px; overflow-wrap: anywhere; }
 

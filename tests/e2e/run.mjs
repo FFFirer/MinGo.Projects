@@ -2710,7 +2710,7 @@ async function scenarioP5FeedbackResponsive(page) {
     }))
     check(touchOpacity.edit === "1" && touchOpacity.menu === "1", "touch row controls visible without hover")
     await touchUi.page.getByRole("button", { name: "更多操作 响应任务" }).click()
-    await touchUi.page.getByRole("button", { name: "编辑标题", exact: true }).click()
+    await touchUi.page.getByRole("menuitem", { name: "编辑标题", exact: true }).click()
     await touchUi.page.getByRole("textbox", { name: "编辑标题 响应任务" }).waitFor()
     await touchUi.page.keyboard.press("Escape")
     await openView(touchUi.page, responsive.id, rBoard.id)
@@ -2905,18 +2905,103 @@ async function scenarioExternalEvents(page) {
   console.log("PASS 4B external event settings, explicit mapping and drawer run references/results")
 }
 
+async function scenarioAnchoredMenu(page) {
+  // One row reproduces the clipped menu below the table's bottom edge.
+  const project = await createProject("浮层回归", ["Todo", "Dev"])
+  await createItem(project.id, "菜单任务")
+  const views = await api("GET", `/${project.id}/views`)
+  const table = views.find(view => view.config.layout === "table")
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 844 })
+    await openView(page, project.id, table.id)
+    const trigger = page.getByRole("button", { name: "更多操作 菜单任务" })
+    for (const theme of ["light", "dark"]) {
+      await page.evaluate(theme => { document.documentElement.dataset.theme = theme }, theme)
+      await trigger.click()
+      const menu = page.getByRole("menu", { name: "菜单任务 操作菜单" })
+      await menu.waitFor()
+      const geometry = await menu.evaluate(el => {
+        const rect = el.getBoundingClientRect()
+        const tableRect = document.querySelector(".table-scroll").getBoundingClientRect()
+        const last = el.lastElementChild.getBoundingClientRect()
+        return {
+          outsideTable: !el.closest(".table-scroll"), extendsBelow: rect.bottom > tableRect.bottom,
+          withinViewport: rect.left >= 8 && rect.right <= innerWidth - 8 && rect.top >= 8 && rect.bottom <= innerHeight - 8,
+          hit: el.lastElementChild.contains(document.elementFromPoint(last.x + last.width / 2, last.y + last.height / 2))
+        }
+      })
+      check(geometry.outsideTable && geometry.extendsBelow && geometry.withinViewport && geometry.hit,
+        `menu escapes clipping and remains clickable: ${width}/${theme} ${JSON.stringify(geometry)}`)
+      await page.keyboard.press("End")
+      check(await menu.getByRole("menuitem", { name: "打开详情" }).evaluate(el => el === document.activeElement), "End focuses last item")
+      await page.keyboard.press("Escape")
+      await menu.waitFor({ state: "detached" })
+      check(await trigger.evaluate(el => el === document.activeElement), "Escape restores trigger focus")
+      await trigger.click()
+      await page.getByRole("menuitem", { name: "编辑标题", exact: true }).click()
+      await page.getByRole("textbox", { name: "编辑标题 菜单任务" }).waitFor()
+      await page.keyboard.press("Escape")
+    }
+    await trigger.click()
+    await page.getByRole("menuitem", { name: "打开详情" }).click()
+    await page.getByRole("dialog", { name: "工作项详情" }).waitFor()
+    await page.keyboard.press("Escape")
+    await page.getByRole("dialog", { name: "工作项详情" }).waitFor({ state: "detached" })
+    check(await page.getByRole("button", { name: "打开 菜单任务 详情" }).evaluate(el => el === document.activeElement), "drawer restores live row title trigger")
+    await trigger.click()
+    await page.mouse.click(8, 800)
+    await page.getByRole("menu").waitFor({ state: "detached" })
+    await trigger.click()
+    await page.locator(".table-scroll").evaluate(el => el.dispatchEvent(new Event("scroll")))
+    await page.getByRole("menu").waitFor({ state: "detached" })
+  }
+  await page.setViewportSize({ width: 390, height: 600 })
+  await page.locator(".table-scroll").evaluate(el => {
+    el.style.marginTop = `${innerHeight - el.getBoundingClientRect().bottom - 16}px`
+  })
+  const trigger = page.getByRole("button", { name: "更多操作 菜单任务" })
+  await trigger.click()
+  const menu = page.getByRole("menu")
+  check(await menu.evaluate(el => el.getBoundingClientRect().bottom <= document.querySelector(".row-menu-btn").getBoundingClientRect().top),
+    "menu flips above trigger at viewport bottom")
+  await page.setViewportSize({ width: 320, height: 600 })
+  await waitFor(async () => await menu.evaluate(el => {
+    const rect = el.getBoundingClientRect()
+    return rect.left >= 8 && rect.right <= innerWidth - 8
+  }), "menu repositions on resize")
+  await page.keyboard.press("Escape")
+  await page.locator(".table-scroll").evaluate(el => { el.style.marginTop = "" })
+  await trigger.click()
+  await page.locator(".table-scroll").evaluate(el => { el.scrollLeft = 40 })
+  await menu.waitFor({ state: "detached" })
+  const touch = await loginFreshPage("owner", "secret", { viewport: { width: 390, height: 844 }, hasTouch: true })
+  try {
+    await openView(touch.page, project.id, table.id)
+    await touch.page.getByRole("button", { name: "更多操作 菜单任务" }).tap()
+    await touch.page.getByRole("menuitem", { name: "打开详情" }).tap()
+    await touch.page.getByRole("dialog", { name: "工作项详情" }).waitFor()
+  } finally { await touch.ctx.close() }
+  check(pageErrors.length === 0, `browser errors: ${pageErrors.join("; ")}`)
+  console.log("PASS anchored table menu: clipping/hit testing, themes, desktop/phone/touch, flip/resize, keyboard/focus, edit/detail, outside click and scroll")
+}
+
 async function main() {
   execFileSync(process.execPath, [path.join(root, "tests", "unit", "p5.mjs")], { cwd: root, stdio: "inherit" })
   await setup()
   const page = await context.newPage()
   trackPage(page)
   try {
+    if (process.argv.includes("--anchored-menu")) {
+      await scenarioAnchoredMenu(page)
+      return
+    }
     await scenarioShell(page)
     await scenarioP5ThemeAndPersonal()
     await scenarioP5SettingsAdmin(page)
     await scenarioP5ProjectSettings(page)
     await scenarioP5HomeNav(page)
     await scenarioP5TableEditing(page)
+    await scenarioAnchoredMenu(page)
     await scenarioP5BoardQuickCreate(page)
     await scenarioP5ItemNavigation(page)
     await scenarioP5DetailMarkdownKeyboard(page)
