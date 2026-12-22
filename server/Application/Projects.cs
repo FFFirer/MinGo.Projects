@@ -20,7 +20,8 @@ public record FieldDto(Guid Id, Guid ProjectId, string Key, string Name, string 
     bool Disabled, JsonElement? DefaultValue, ChoiceDto[] Choices);
 public record ChoiceDto(Guid Id, Guid FieldId, string Name, int Position, string? Color);
 
-public partial class Workspace(ProjectsDb db, CurrentUser current, ProjectEventBus events)
+public partial class Workspace(ProjectsDb db, CurrentUser current, ProjectEventBus events,
+    ExternalEventOptions externalOptions)
 {
     static string Name(string? value) => value?.Trim() is { Length: > 0 and <= 200 } name
         ? name : throw new Fault("invalid_name");
@@ -85,6 +86,8 @@ public partial class Workspace(ProjectsDb db, CurrentUser current, ProjectEventB
                 ?? throw new Fault("project_not_found", 404);
             if (!allowArchived && project.ArchivedAt != null) throw new Fault("project_archived", 409);
             var result = await change(project);
+            var now = DateTime.UtcNow;
+            QueueProjectEvent(project, result, now);
             await db.SaveChangesAsync();
             await tx.CommitAsync();
             if (result is ItemDto item)

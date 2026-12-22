@@ -15,6 +15,13 @@ public class ProjectsDb(DbContextOptions<ProjectsDb> options) : DbContext(option
     public DbSet<Activity> Activities => Set<Activity>();
     public DbSet<ToolToken> ToolTokens => Set<ToolToken>();
     public DbSet<ToolInvocation> ToolInvocations => Set<ToolInvocation>();
+    public DbSet<ExternalIntegration> ExternalIntegrations => Set<ExternalIntegration>();
+    public DbSet<ExternalEvent> ExternalEvents => Set<ExternalEvent>();
+    public DbSet<IssueMapping> IssueMappings => Set<IssueMapping>();
+    public DbSet<ExternalRun> ExternalRuns => Set<ExternalRun>();
+    public DbSet<WebhookEndpoint> WebhookEndpoints => Set<WebhookEndpoint>();
+    public DbSet<WebhookDelivery> WebhookDeliveries => Set<WebhookDelivery>();
+    public DbSet<WebhookDeliveryAttempt> WebhookDeliveryAttempts => Set<WebhookDeliveryAttempt>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -70,5 +77,36 @@ public class ProjectsDb(DbContextOptions<ProjectsDb> options) : DbContext(option
         model.Entity<ToolInvocation>().HasIndex(i => new { i.UserId, i.CreatedAt });
         model.Entity<ToolInvocation>().HasIndex(i => new { i.TokenId, i.CreatedAt });
         model.Entity<ToolInvocation>().HasIndex(i => new { i.ProjectId, i.CreatedAt });
+        model.Entity<ExternalIntegration>().HasOne<Project>().WithMany()
+            .HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<ExternalIntegration>().HasIndex(x => new { x.ProjectId, x.Source }).IsUnique();
+        model.Entity<ExternalEvent>().HasOne<Project>().WithMany()
+            .HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<ExternalEvent>().HasIndex(x => new { x.ProjectId, x.Source, x.ExternalEventId }).IsUnique();
+        model.Entity<ExternalEvent>().HasIndex(x => new { x.ProjectId, x.ReceivedAt });
+        model.Entity<IssueMapping>().HasOne<Project>().WithMany()
+            .HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<IssueMapping>().HasOne<WorkItem>().WithMany()
+            .HasForeignKey(x => x.WorkItemId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<IssueMapping>().HasIndex(x => new { x.ProjectId, x.Source, x.ExternalObjectId }).IsUnique();
+        model.Entity<IssueMapping>().HasIndex(x => x.WorkItemId);
+        model.Entity<ExternalRun>().HasOne<Project>().WithMany()
+            .HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<ExternalRun>().HasOne<WorkItem>().WithMany()
+            .HasForeignKey(x => x.WorkItemId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<ExternalRun>().HasIndex(x => new { x.ProjectId, x.Source, x.ExternalRunId }).IsUnique();
+        model.Entity<ExternalRun>().HasIndex(x => new { x.WorkItemId, x.ReceivedAt });
+        model.Entity<WebhookEndpoint>().HasOne<Project>().WithMany()
+            .HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<WebhookEndpoint>().HasIndex(x => x.ProjectId);
+        model.Entity<WebhookDelivery>().HasOne<Project>().WithMany()
+            .HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<WebhookDelivery>().HasOne<WebhookEndpoint>().WithMany()
+            .HasForeignKey(x => x.EndpointId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<WebhookDelivery>().HasIndex(x => new { x.EndpointId, x.EventId }).IsUnique();
+        model.Entity<WebhookDelivery>().HasIndex(x => new { x.Status, x.NextAttemptAt });
+        model.Entity<WebhookDeliveryAttempt>().HasOne<WebhookDelivery>().WithMany()
+            .HasForeignKey(x => x.DeliveryId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<WebhookDeliveryAttempt>().HasIndex(x => new { x.DeliveryId, x.Attempt });
     }
 }

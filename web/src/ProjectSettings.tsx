@@ -1,13 +1,14 @@
 import { For, Show, createEffect, createSignal, onCleanup } from "solid-js"
 import { useParams } from "@solidjs/router"
 import {
-  Archive, ArchiveRestore, Copy, FileText, List, Plus, Save, Settings2, ShieldAlert, Trash2, Users, X,
+  Archive, ArchiveRestore, Copy, FileText, List, Plus, Save, Settings2, ShieldAlert, Trash2, Users, Webhook, X,
   createElement
 } from "lucide"
 import {
   api, errorMessage, type Choice, type Field, type Member, type Project, type SavedView
 } from "./api"
 import { useAuth } from "./Auth"
+import { ExternalEventsSection } from "./ExternalEventsSection"
 import { MarkdownEditor } from "./MarkdownEditor"
 import { FIELD_TYPES } from "./query"
 import { SettingsLayout, type SettingsNavItem } from "./SettingsLayout"
@@ -15,13 +16,14 @@ import { ConfirmDialog, ErrorState, Spinner, isImeEvent, notify } from "./ui"
 
 const TYPES = ["SingleSelect", "MultiSelect", "Text", "Number", "Boolean", "Date", "URL", "User"]
 const ROLES = ["Owner", "Editor", "Viewer"]
-const SECTIONS = ["general", "fields", "members", "views", "danger"]
+const SECTIONS = ["general", "fields", "members", "views", "integrations", "danger"]
 
 const PROJECT_NAV: SettingsNavItem[] = [
   { id: "general", label: "基本信息", href: "general", icon: FileText },
   { id: "fields", label: "字段与选项", href: "fields", icon: List },
   { id: "members", label: "项目成员", href: "members", icon: Users },
   { id: "views", label: "视图管理", href: "views", icon: Settings2 },
+  { id: "integrations", label: "外部事件", href: "integrations", icon: Webhook },
   { id: "danger", label: "危险操作", href: "danger", icon: ShieldAlert }
 ]
 
@@ -669,6 +671,9 @@ export function ProjectSettingsPage() {
           <Show when={active() === "views"}>
             <ViewsSection project={project()!} views={views()} canManage={canManageViews()}
               onRefresh={refreshViews} />
+          </Show>
+          <Show when={active() === "integrations"}>
+            <ExternalEventsSection projectId={projectId()} project={project()!} canManage={canManageFields()} />
           </Show>
           <Show when={active() === "danger"}>
             <DangerSection project={project()!} canManage={canManageFields()}

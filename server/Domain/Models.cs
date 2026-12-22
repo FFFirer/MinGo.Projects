@@ -153,3 +153,99 @@ public class ToolInvocation
     public bool Success { get; set; }
     public DateTime CreatedAt { get; init; } = DateTime.UtcNow;
 }
+
+public class ExternalIntegration
+{
+    public Guid Id { get; init; } = Guid.NewGuid();
+    public Guid ProjectId { get; init; }
+    public required string Source { get; init; }
+    public string Secret { get; set; } = "";
+    public string ConfigJson { get; set; } = "{}";
+    public bool Enabled { get; set; } = true;
+    public DateTime CreatedAt { get; init; } = DateTime.UtcNow;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public class ExternalEvent
+{
+    public Guid Id { get; init; } = Guid.NewGuid();
+    public Guid ProjectId { get; init; }
+    public required string Source { get; init; }
+    public required string ExternalEventId { get; init; }
+    public required string Type { get; init; }
+    public string Outcome { get; set; } = "processing";
+    public string PayloadJson { get; set; } = "{}";
+    public string SourceChainJson { get; set; } = "[]";
+    public DateTime ReceivedAt { get; init; } = DateTime.UtcNow;
+}
+
+public class IssueMapping
+{
+    public Guid Id { get; init; } = Guid.NewGuid();
+    public Guid ProjectId { get; init; }
+    public required string Source { get; init; }
+    public required string ExternalObjectId { get; init; }
+    public string Repository { get; set; } = "";
+    public int IssueNumber { get; set; }
+    public Guid WorkItemId { get; init; }
+    public DateTime CreatedAt { get; init; } = DateTime.UtcNow;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public class ExternalRun
+{
+    public Guid Id { get; init; } = Guid.NewGuid();
+    public Guid ProjectId { get; init; }
+    public Guid WorkItemId { get; init; }
+    public required string Source { get; init; }
+    public required string ExternalRunId { get; init; }
+    public required string Status { get; set; }
+    public string? Summary { get; set; }
+    public string? ResultJson { get; set; }
+    public string? Reference { get; set; }
+    public DateTime ReceivedAt { get; init; } = DateTime.UtcNow;
+}
+
+public class WebhookEndpoint
+{
+    public Guid Id { get; init; } = Guid.NewGuid();
+    public Guid ProjectId { get; init; }
+    public required string Name { get; set; }
+    public required string Url { get; set; }
+    public required string Secret { get; set; }
+    public bool Enabled { get; set; } = true;
+    public DateTime CreatedAt { get; init; } = DateTime.UtcNow;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public class WebhookDelivery
+{
+    public Guid Id { get; init; } = Guid.NewGuid();
+    public Guid ProjectId { get; init; }
+    public Guid EndpointId { get; init; }
+    public Guid EventId { get; init; }
+    public required string EventType { get; init; }
+    public string PayloadJson { get; set; } = "{}";
+    public string Status { get; set; } = "pending";
+    public int Attempts { get; set; }
+    public int MaxAttempts { get; set; } = 5;
+    public DateTime NextAttemptAt { get; set; } = DateTime.UtcNow;
+    public int? LastStatusCode { get; set; }
+    public string? LastError { get; set; }
+    public string? LastResponse { get; set; }
+    public DateTime CreatedAt { get; init; } = DateTime.UtcNow;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime? CompletedAt { get; set; }
+}
+
+public class WebhookDeliveryAttempt
+{
+    public Guid Id { get; init; } = Guid.NewGuid();
+    public Guid DeliveryId { get; init; }
+    public int Attempt { get; init; }
+    public int? StatusCode { get; init; }
+    public bool Success { get; init; }
+    public string? Error { get; set; }
+    public string? ResponseBody { get; set; }
+    public DateTime AttemptedAt { get; init; } = DateTime.UtcNow;
+}

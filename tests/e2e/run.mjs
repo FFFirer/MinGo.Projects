@@ -1,4 +1,5 @@
 import { createRequire } from "node:module"
+import { createHmac } from "node:crypto"
 import { execFileSync, execSync, spawn } from "node:child_process"
 import { createServer, request as createHttpRequest } from "node:http"
 import { createServer as createNetServer } from "node:net"
@@ -2602,6 +2603,187 @@ async function scenarioP5FeedbackResponsive(page) {
   console.log("PASS P0-17/18 feedback states, retries, confirmations, animations, responsive shells, dark phone and touch menus")
 }
 
+async function scenarioTimeline(page) {
+  const project = await createProject("日期路线图回归", ["Todo", "Dev"])
+  const statusField = project.fields[0]
+  const startField = await addField(project.id, "start_date", "开始日期", "Date")
+  const endField = await addField(project.id, "end_date", "结束日期", "Date")
+  const labelField = await addField(project.id, "scope", "范围", "Text")
+  async function addTask(title, startValue, endValue, label) {
+    const values = { [statusField.id]: statusField.choices[0].id, [labelField.id]: label }
+    if (startValue) values[startField.id] = startValue
+    if (endValue) values[endField.id] = endValue
+    return api("POST", `/${project.id}/items`, { title, values })
+  }
+  const sameDay = await addTask("同日任务", "2026-12-22", "2026-12-22", "keep")
+  const range = await addTask("跨日任务", "2026-12-20", "2026-12-24", "keep")
+  const missingEnd = await addTask("缺少结束", "2026-12-22", null, "keep")
+  const reversed = await addTask("反向任务", "2026-12-25", "2026-12-22", "keep")
+  const filteredOut = await addTask("筛选外任务", "2026-12-21", "2026-12-23", "drop")
+  const views = await api("GET", `/${project.id}/views`)
+  const tableView = views.find(v => v.config.layout === "table")
+  const filter = { op: "eq", fieldId: labelField.id, value: "keep" }
+  const columns = [
+    { fieldId: statusField.id, width: 180, visible: true },
+    { fieldId: startField.id, width: 160, visible: true },
+    { fieldId: endField.id, width: 160, visible: true },
+    { fieldId: labelField.id, width: 160, visible: true }
+  ]
+  await api("PATCH", `/${project.id}/views/${tableView.id}`, { config: { ...tableView.config, filter, columns } })
+  await openView(page, project.id, tableView.id)
+  await waitFor(async () => (await rowIds(page)).length === 4, "filtered table rows before timeline")
+  check(!(await rowIds(page)).includes(filteredOut.id), "table filter excludes drop item")
+
+  await page.getByRole("button", { name: "视图菜单" }).click()
+  await page.getByRole("button", { name: "路线图布局" }).click()
+  await page.getByLabel("开始日期字段").waitFor()
+  check(await page.getByLabel("开始日期字段").inputValue() === startField.id, "timeline defaults start date field")
+  check(await page.getByLabel("结束日期字段").inputValue() === endField.id, "timeline defaults end date field")
+  if (!(await page.getByLabel("新视图名称").isVisible().catch(() => false))) {
+    await page.getByRole("button", { name: "视图菜单" }).click()
+  }
+  await page.getByLabel("新视图名称").fill("日期路线图")
+  await page.getByRole("button", { name: "另存为" }).click()
+  await waitFor(async () => {
+    const list = await api("GET", `/${project.id}/views`)
+    return list.some(v => v.name === "日期路线图")
+  }, "timeline view saved from current filter")
+  const savedViews = await api("GET", `/${project.id}/views`)
+  const timelineView = savedViews.find(v => v.name === "日期路线图")
+  check(timelineView.config.layout === "timeline" &&
+    timelineView.config.startFieldId === startField.id &&
+    timelineView.config.endFieldId === endField.id &&
+    timelineView.config.filter?.fieldId === labelField.id &&
+    timelineView.config.filter?.value === "keep",
+    "saved timeline view keeps date mapping and current filter")
+  await waitFor(async () => page.url().includes(`/views/${timelineView.id}`), "navigates to saved timeline view")
+  await page.reload({ waitUntil: "load" })
+  await page.getByLabel("开始日期字段").waitFor()
+  check(await page.getByLabel("开始日期字段").inputValue() === startField.id &&
+    await page.getByLabel("结束日期字段").inputValue() === endField.id,
+    "timeline date mapping survives refresh")
+  await waitFor(async () => (await page.locator(".timeline-row").count()) === 2, "valid timeline rows after refresh")
+  const sameDayBar = page.locator(`.timeline-bar[data-item-id="${sameDay.id}"]`)
+  await sameDayBar.waitFor()
+  check(await sameDayBar.getAttribute("data-days") === "1" &&
+    (await sameDayBar.getAttribute("aria-label"))?.includes("共 1 天"),
+    "same-day timeline task spans one inclusive day")
+  check(await page.locator(`.timeline-bar[data-item-id="${filteredOut.id}"]`).count() === 0,
+    "filter condition remains applied on timeline")
+  const missingRegion = page.locator('[data-exception="missing"]')
+  const reversedRegion = page.locator('[data-exception="reversed"]')
+  check(await missingRegion.locator(`[data-item-id="${missingEnd.id}"]`).count() === 1 &&
+    await reversedRegion.locator(`[data-item-id="${reversed.id}"]`).count() === 1,
+    "missing-end and reversed records appear in matching exception regions")
+  check(await page.locator(`.timeline-bar[data-item-id="${missingEnd.id}"]`).count() === 0 &&
+    await page.locator(`.timeline-bar[data-item-id="${reversed.id}"]`).count() === 0,
+    "invalid intervals never draw timeline bars")
+  check(await page.locator(`.timeline-bar[data-item-id="${range.id}"]`).getAttribute("data-days") === "5",
+    "multi-day range is inclusive of both ends")
+
+  const allBefore = await api("GET", `/${project.id}/items`)
+  const endInput = missingRegion.getByLabel("结束日期 缺少结束")
+  await endInput.fill("2026-12-23")
+  await waitFor(async () => await page.locator(`.timeline-bar[data-item-id="${missingEnd.id}"]`).count() === 1,
+    "edited date renders a timeline bar")
+  check(await page.locator(`.timeline-bar[data-item-id="${missingEnd.id}"]`).getAttribute("data-days") === "2",
+    "updated range spans two inclusive days")
+  check(await missingRegion.locator(`[data-item-id="${missingEnd.id}"]`).count() === 0,
+    "fixed item leaves missing-date region")
+  const allAfter = await api("GET", `/${project.id}/items`)
+  check(allAfter.length === allBefore.length, "timeline date edit creates no extra work item")
+  await openView(page, project.id, tableView.id)
+  await waitFor(async () => (await rowIds(page)).length === 4, "filtered table rows after date edit")
+  const row = page.locator(`tbody tr[data-item-id="${missingEnd.id}"]`)
+  await row.waitFor()
+  await waitFor(async () =>
+    (await row.getByRole("button", { name: "编辑 缺少结束 的 结束日期" }).innerText()).trim() === "2026-12-23",
+    "table shows new date for same work item")
+  const tableIds = await rowIds(page)
+  check(tableIds.length === 4 && tableIds.includes(missingEnd.id) && tableIds.includes(sameDay.id) &&
+    tableIds.includes(range.id) && tableIds.includes(reversed.id) && !tableIds.includes(filteredOut.id),
+    "table keeps same filtered work item set without duplicates")
+  console.log("PASS 4C timeline create-from-filter, mapping/filter persistence, exceptions and versioned date edit")
+}
+
+async function scenarioExternalEvents(page) {
+  const project = await createProject("外部事件界面", ["Todo", "Dev"])
+  const statusField = project.fields[0]
+  const defaultStatus = statusField.choices[0].id
+  const item = await createItem(project.id, "外部运行任务")
+  await api("PUT", `/${project.id}/integrations/execution`, { secret: "e2e-secret" })
+  async function signedWebhook(source, secret, event) {
+    const body = JSON.stringify(event)
+    const timestamp = Math.floor(Date.now() / 1000)
+    const signature = "sha256=" + createHmac("sha256", secret)
+      .update(`${timestamp}.${body}`).digest("hex")
+    const response = await fetch(`http://127.0.0.1:${apiPort}/api/webhooks/${project.id}/${source}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Mingo-Timestamp": String(timestamp),
+        "X-Mingo-Signature": signature
+      },
+      body
+    })
+    const text = await response.text()
+    check(response.ok, `signed webhook failed: ${response.status} ${text}`)
+    return JSON.parse(text)
+  }
+  await signedWebhook("execution", "e2e-secret", {
+    eventId: "ui-run-1", type: "run.completed",
+    payload: {
+      workItemId: item.id, runId: "ui-run-101", status: "failed", summary: "界面失败",
+      result: { exitCode: 1 }, reference: "https://ci.example/runs/101"
+    }
+  })
+  await signedWebhook("execution", "e2e-secret", {
+    eventId: "ui-run-2", type: "run.completed",
+    payload: {
+      workItemId: item.id, runId: "ui-run-102", status: "succeeded", summary: "界面成功",
+      result: { exitCode: 0 }, reference: "https://ci.example/runs/102"
+    }
+  })
+
+  await page.goto(`${webBase}/projects/${project.id}/settings/integrations`, { waitUntil: "load" })
+  await page.getByRole("heading", { name: "外部事件", exact: true }).waitFor()
+  await waitFor(async () => (await page.locator(".event-row").count()) === 2, "settings lists inbound events")
+  await waitFor(async () => (await page.locator(".run-row").count()) === 2, "settings lists external runs")
+  check((await page.locator(".integration-card").innerText()).includes("execution"),
+    "settings shows configured execution source")
+  await page.getByLabel("集成来源").fill("github")
+  await page.getByLabel("集成密钥").fill("ui-github-secret")
+  await page.getByLabel("标签名称").fill("urgent")
+  await page.getByRole("button", { name: "添加标签映射" }).click()
+  check((await page.locator(".mapping-list").innerText()).includes("urgent"), "label mapping added in UI")
+  await page.getByRole("button", { name: "保存来源配置" }).click()
+  await page.locator('.integration-card[data-integration-source="github"]').waitFor()
+  check((await page.locator('.integration-card[data-integration-source="github"]').innerText())
+    .includes(`/api/webhooks/${project.id}/github`), "GitHub source saved through UI")
+  const savedIntegration = await api("GET", `/${project.id}/integrations/github`)
+  check(savedIntegration.mapping.title === true && savedIntegration.mapping.body === false &&
+    savedIntegration.mapping.labels.length === 1 && savedIntegration.mapping.labels[0].label === "urgent",
+    "UI saved explicit GitHub field mapping")
+
+  const views = await api("GET", `/${project.id}/views`)
+  const tableView = views.find(v => v.config.layout === "table")
+  await openView(page, project.id, tableView.id)
+  await page.getByRole("button", { name: "打开 外部运行任务 详情" }).click()
+  await page.getByRole("dialog", { name: "工作项详情" }).waitFor()
+  const runsSection = page.locator('section[aria-label="外部运行"]')
+  await waitFor(async () => (await runsSection.locator(".run-item").count()) === 2, "drawer shows both external runs")
+  const runsText = await runsSection.innerText()
+  check(runsText.includes("ui-run-101") && runsText.includes("https://ci.example/runs/101") &&
+    runsText.includes("https://ci.example/runs/102") && runsText.includes("failed") &&
+    runsText.includes("succeeded") && runsText.includes("exitCode"),
+    "drawer lists run references, status and results")
+  check(await page.getByLabel("属性 状态").inputValue() === defaultStatus,
+    "external runs leave work item status unchanged in drawer")
+  await page.keyboard.press("Escape")
+  await page.getByRole("dialog", { name: "工作项详情" }).waitFor({ state: "detached" })
+  console.log("PASS 4B external event settings, explicit mapping and drawer run references/results")
+}
+
 async function main() {
   execFileSync(process.execPath, [path.join(root, "tests", "unit", "p5.mjs")], { cwd: root, stdio: "inherit" })
   await setup()
@@ -2623,6 +2805,8 @@ async function main() {
     await scenarioBoard(page)
     await scenarioRegression(page)
     await scenarioP3(page)
+    await scenarioTimeline(page)
+    await scenarioExternalEvents(page)
     if (pageErrors.length) throw new Error(`Browser errors:\n${pageErrors.join("\n")}`)
   } catch (error) {
     mkdirSync(artifacts, { recursive: true })

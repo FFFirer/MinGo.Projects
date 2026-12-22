@@ -36,6 +36,12 @@ jobs:
         run: dotnet run --project tests/P3
       - name: P4A agent access, MCP, CLI, audit and migration tests
         run: dotnet run --project tests/P4
+      - name: P4B external events tests
+        run: dotnet run --project tests/P4B
+      - name: P4C timeline view tests
+        run: dotnet run --project tests/P4C
+      - name: P4D extension evaluation isolated sample
+        run: dotnet run --project tests/P4D
       - name: Build production frontend
         run: pnpm --dir web build
       - name: Smoke test

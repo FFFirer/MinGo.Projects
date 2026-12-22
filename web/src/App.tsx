@@ -11,6 +11,7 @@ import { DetailDrawer } from "./DetailDrawer"
 import { QuickCreateDialog } from "./QuickCreateDialog"
 import { AccountMenu, NavPage, TopNavBar, WorkspaceTopNav } from "./TopNav"
 import { TableView } from "./TableView"
+import { TimelineView } from "./TimelineView"
 import { Toolbar } from "./Toolbar"
 import { ViewSettingsDialog } from "./ViewSettingsDialog"
 import { ConfirmDialog, ErrorState, Spinner } from "./ui"
@@ -569,7 +570,7 @@ export function WorkspacePage() {
   }
 
   async function runBaseQuery(projectId: string, viewId: string, cfg: ViewConfig,
-    layout: "table" | "board", routeToken = routeSeq) {
+    layout: "table" | "board" | "timeline", routeToken = routeSeq) {
     const token = ++querySeq
     queryAbort?.abort()
     const controller = new AbortController()
@@ -837,15 +838,7 @@ export function WorkspacePage() {
               </button>
             </div>
           </Show>
-          <Show when={config()!.layout === "table"} fallback={
-            <BoardView project={project()!} config={config()!} members={members()} groups={groups()}
-              loading={loading()} canWrite={canWrite()}
-              onOpenDetail={openDetail}
-              onMove={(id, field, choice, after, before) => void moveItem(id, field, choice, after, before)}
-              onLoadMore={choice => void loadMore(choice)}
-              onCreateItem={createItemInColumn}
-              onReset={resetDraft} hasActiveFilter={hasActiveFilter} />
-          }>
+          <Show when={config()!.layout === "table"}>
             <TableView canWrite={canWrite()} project={project()!} config={config()!} members={members()}
               items={tableItems()}
               total={groups().reduce((sum, group) => sum + group.total, 0)}
@@ -858,6 +851,28 @@ export function WorkspacePage() {
               onReloadData={reloadData}
               onError={setError} hasActiveFilter={hasActiveFilter}
               onDraftChange={setTableDraft} />
+          </Show>
+          <Show when={config()!.layout === "board"}>
+            <BoardView project={project()!} config={config()!} members={members()} groups={groups()}
+              loading={loading()} canWrite={canWrite()}
+              onOpenDetail={openDetail}
+              onMove={(id, field, choice, after, before) => void moveItem(id, field, choice, after, before)}
+              onLoadMore={choice => void loadMore(choice)}
+              onCreateItem={createItemInColumn}
+              onReset={resetDraft} hasActiveFilter={hasActiveFilter} />
+          </Show>
+          <Show when={config()!.layout === "timeline"}>
+            <TimelineView project={project()!} config={config()!} items={tableItems()}
+              total={groups().reduce((sum, group) => sum + group.total, 0)}
+              hasMore={groups().some(group => !!group.next)}
+              loading={loading()} canWrite={canWrite()}
+              hasActiveFilter={hasActiveFilter}
+              onOpenDetail={openDetail}
+              onItemChanged={itemChanged}
+              onLoadMore={() => void loadMore(groups()[0]?.choiceId ?? null)}
+              onReset={resetDraft}
+              onError={setError}
+              onConfigChange={(next, queryChanged) => updateDraft(next, queryChanged)} />
           </Show>
         </Show>
       </main>

@@ -123,7 +123,7 @@ public partial class Workspace
             !version.TryGetInt32(out var schemaVersion) || schemaVersion != 1)
             throw new Fault("invalid_config", 400, "schemaVersion");
         if (!config.TryGetProperty("layout", out var layoutElement) || layoutElement.ValueKind != JsonValueKind.String ||
-            layoutElement.GetString() is not ("table" or "board"))
+            layoutElement.GetString() is not ("table" or "board" or "timeline"))
             throw new Fault("invalid_config", 400, "layout");
         if (config.TryGetProperty("search", out var search) && search.ValueKind is not (JsonValueKind.String or JsonValueKind.Null))
             throw new Fault("invalid_config", 400, "search");
@@ -153,6 +153,24 @@ public partial class Workspace
         var groupBy = FieldRef("groupBy");
         if (groupBy != null && p.Fields.Single(x => x.Id == groupBy).Type != "SingleSelect")
             throw new Fault("invalid_group", 400, "groupBy");
+
+        Guid? DateFieldRef(string property)
+        {
+            if (!config.TryGetProperty(property, out var element) || element.ValueKind == JsonValueKind.Null) return null;
+            if (!element.TryGetGuid(out var id)) throw new Fault("invalid_field", 400, property);
+            var f = p.Fields.SingleOrDefault(x => x.Id == id) ?? throw new Fault("invalid_field", 400, property);
+            if (f.Type != "Date") throw new Fault("invalid_date_field", 400, property);
+            if (f.Disabled) issues.Add(new ViewIssue(property, "field_disabled", f.Id, f.Type));
+            return id;
+        }
+
+        var startFieldId = DateFieldRef("startFieldId");
+        var endFieldId = DateFieldRef("endFieldId");
+        if (config.GetProperty("layout").GetString() == "timeline")
+        {
+            if (startFieldId == null) throw new Fault("invalid_date_mapping", 400, "startFieldId");
+            if (endFieldId == null) throw new Fault("invalid_date_mapping", 400, "endFieldId");
+        }
 
         if (config.TryGetProperty("columns", out var columns) && columns.ValueKind != JsonValueKind.Null)
         {

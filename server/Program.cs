@@ -35,7 +35,8 @@ public static class ProjectsHost
         path.StartsWithSegments("/api/auth/status") ||
         path.StartsWithSegments("/api/auth/login") ||
         path.StartsWithSegments("/api/auth/setup") ||
-        path.StartsWithSegments("/api/auth/logout");
+        path.StartsWithSegments("/api/auth/logout") ||
+        path.StartsWithSegments("/api/webhooks");
 
     public static WebApplication Build(string[] args)
     {
@@ -50,6 +51,10 @@ public static class ProjectsHost
             o.UseSqlite(builder.Configuration.GetConnectionString("Projects") ?? "Data Source=projects.db"));
         builder.Services.AddScoped<CurrentUser>();
         builder.Services.AddSingleton<ProjectEventBus>();
+        var externalEvents = new ExternalEventOptions();
+        builder.Configuration.GetSection("ExternalEvents").Bind(externalEvents);
+        builder.Services.AddSingleton(externalEvents);
+        builder.Services.AddHostedService<WebhookDeliveryWorker>();
         builder.Services.AddScoped<Workspace>();
         builder.Services.AddScoped<ToolRequestContext>();
         builder.Services.AddScoped<ToolTokenAuthenticator>();
@@ -188,6 +193,14 @@ public static class ProjectsHost
         });
         tokens.MapDelete("/{id:guid}", (Guid id, Workspace w) => w.RevokeToolToken(id));
 
+        app.MapPost("/api/webhooks/{projectId:guid}/{source}", async (Guid projectId, string source,
+            HttpContext ctx, Workspace w) =>
+        {
+            var body = await new StreamReader(ctx.Request.Body, System.Text.Encoding.UTF8)
+                .ReadToEndAsync(ctx.RequestAborted);
+            return await w.HandleExternalWebhook(projectId, source, ctx.Request.Headers, body);
+        });
+
         app.MapMcp();
 
         app.MapHealthChecks("/health", new HealthCheckOptions
@@ -278,6 +291,35 @@ public static class ProjectsHost
             return Results.NoContent();
         });
 
+        var integrations = project.MapGroup("/integrations");
+        integrations.MapGet("/", (Guid projectId, Workspace w) => w.ListIntegrations(projectId));
+        integrations.MapGet("/{source}", (Guid projectId, string source, Workspace w) => w.GetIntegration(projectId, source));
+        integrations.MapPut("/{source}", (Guid projectId, string source, IntegrationConfigRequest input, Workspace w) =>
+            w.SaveIntegration(projectId, source, input));
+        integrations.MapDelete("/{source}", async (Guid projectId, string source, Workspace w) =>
+        {
+            await w.DeleteIntegration(projectId, source);
+            return Results.NoContent();
+        });
+
+        var webhookEndpoints = project.MapGroup("/webhook-endpoints");
+        webhookEndpoints.MapGet("/", (Guid projectId, Workspace w) => w.ListWebhookEndpoints(projectId));
+        webhookEndpoints.MapPost("/", async (Guid projectId, WebhookEndpointRequest input, Workspace w) =>
+            TypedResults.Created($"/api/projects/{projectId}/webhook-endpoints", await w.CreateWebhookEndpoint(projectId, input)));
+        webhookEndpoints.MapPatch("/{id:guid}", (Guid projectId, Guid id, WebhookEndpointPatch patch, Workspace w) =>
+            w.UpdateWebhookEndpoint(projectId, id, patch));
+        webhookEndpoints.MapDelete("/{id:guid}", async (Guid projectId, Guid id, Workspace w) =>
+        {
+            await w.DeleteWebhookEndpoint(projectId, id);
+            return Results.NoContent();
+        });
+
+        project.MapGet("/webhook-deliveries", (Guid projectId, Workspace w) => w.ListWebhookDeliveries(projectId));
+        project.MapPost("/webhook-deliveries/{id:guid}/retry", (Guid projectId, Guid id, Workspace w) =>
+            w.RetryWebhookDelivery(projectId, id));
+        project.MapGet("/external-events", (Guid projectId, Workspace w) => w.ListExternalEvents(projectId));
+        project.MapGet("/runs", (Guid projectId, Workspace w) => w.ListRuns(projectId));
+
         var fields = project.MapGroup("/fields");
         fields.MapGet("/", async (Guid projectId, Workspace w) => (await w.Detail(projectId)).Fields);
         fields.MapPost("/", (Guid projectId, NewField input, Workspace w) => w.AddField(projectId, input));
@@ -324,6 +366,7 @@ public static class ProjectsHost
         item.MapPost("/comments", async (Guid projectId, Guid id, NewComment input, Workspace w) =>
             TypedResults.Created($"/api/projects/{projectId}/items/{id}/comments", await w.AddComment(projectId, id, input)));
         item.MapGet("/activity", (Guid projectId, Guid id, Workspace w) => w.ListActivities(projectId, id));
+        item.MapGet("/runs", (Guid projectId, Guid id, Workspace w) => w.ListRuns(projectId, id));
 
         if (hasStatic)
         {

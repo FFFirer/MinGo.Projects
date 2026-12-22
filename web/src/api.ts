@@ -32,13 +32,15 @@ export type FilterNode = {
 export type ColumnConfig = { fieldId: string; width: number; visible: boolean }
 export type ViewConfig = {
   schemaVersion: number
-  layout: "table" | "board"
+  layout: "table" | "board" | "timeline"
   search?: string
   archived?: boolean
   filter?: FilterNode | null
   sortBy?: string | null
   descending?: boolean
   groupBy?: string | null
+  startFieldId?: string | null
+  endFieldId?: string | null
   columns?: ColumnConfig[]
   cardFields?: string[]
 }
@@ -60,6 +62,36 @@ export type ItemQuery = {
 }
 export type QueryGroup = { choiceId: string | null; total: number; items: Item[]; next: string | null }
 export type QueryResult = { groups: QueryGroup[] }
+export type IssueLabelMapping = { label: string; fieldId: string; choiceId: string }
+export type GitHubMapping = { title: boolean; body: boolean; labels: IssueLabelMapping[] }
+export type Integration = {
+  projectId: string; source: string; secret: string; webhookPath: string; mapping: unknown
+  enabled: boolean; createdAt: string; updatedAt: string
+}
+export type WebhookEndpoint = {
+  id: string; projectId: string; name: string; url: string; secret: string
+  enabled: boolean; createdAt: string; updatedAt: string
+}
+export type WebhookAttempt = {
+  attempt: number; statusCode: number | null; success: boolean; error: string | null
+  responseBody: string | null; attemptedAt: string
+}
+export type WebhookDelivery = {
+  id: string; projectId: string; endpointId: string; endpointName: string; eventId: string
+  eventType: string; status: "pending" | "retrying" | "delivered" | "failed" | string
+  attemptCount: number; maxAttempts: number; nextAttemptAt: string
+  lastStatusCode: number | null; lastError: string | null; lastResponse: string | null
+  createdAt: string; updatedAt: string; completedAt: string | null; attemptHistory: WebhookAttempt[]
+}
+export type ExternalEvent = {
+  id: string; projectId: string; source: string; externalEventId: string; type: string
+  outcome: string; sourceChain: string[]; payload: unknown; receivedAt: string
+}
+export type ExternalRun = {
+  id: string; projectId: string; workItemId: string; workItemTitle: string; source: string
+  externalRunId: string; status: string; summary: string | null; result: unknown
+  reference: string | null; receivedAt: string
+}
 
 export class ApiError extends Error {
   code: string
@@ -114,6 +146,22 @@ const errorText: Record<string, string> = {
   invalid_input: "输入格式无效。",
   invalid_query: "查询参数无效。",
   empty_selection: "多选条件至少需要一个选项。",
+  invalid_date_mapping: "时间轴需要选择开始和结束日期字段。",
+  invalid_date_field: "时间轴字段必须是日期类型。",
+  invalid_mapping: "外部事件映射无效，请检查字段与选项。",
+  invalid_source: "外部事件来源名称无效。",
+  invalid_url: "投递地址必须是有效的 HTTP(S) 链接。",
+  invalid_secret: "签名密钥不能为空且不能超过 200 个字符。",
+  integration_not_found: "外部事件集成不存在。",
+  integration_disabled: "该外部事件来源已停用。",
+  endpoint_not_found: "投递端点不存在。",
+  invalid_signature: "Webhook 签名验证失败。",
+  invalid_timestamp: "Webhook 时间戳已过期或无效。",
+  self_loop: "检测到自身回送事件，已拒绝处理。",
+  invalid_payload: "Webhook 负载格式无效。",
+  payload_too_large: "Webhook 负载过大。",
+  delivery_not_found: "投递记录不存在。",
+  delivery_not_failed: "只有最终失败的投递可以重试。",
   rank_exhausted: "无法计算排序位置，请重试。",
   unauthorized: "请先登录。",
   forbidden: "当前角色无权执行此操作。",
@@ -262,5 +310,32 @@ export const api = {
   addComment: (projectId: string, itemId: string, body: string) =>
     send<Comment>("POST", base(projectId) + `/items/${itemId}/comments`, { body }),
   listActivities: (projectId: string, itemId: string) =>
-    request<Activity[]>(base(projectId) + `/items/${itemId}/activity`)
+    request<Activity[]>(base(projectId) + `/items/${itemId}/activity`),
+
+  listIntegrations: (projectId: string) => request<Integration[]>(base(projectId) + "/integrations"),
+  getIntegration: (projectId: string, source: string) =>
+    request<Integration>(base(projectId) + `/integrations/${encodeURIComponent(source)}`),
+  saveIntegration: (projectId: string, source: string, input: { secret?: string; mapping?: unknown; enabled?: boolean }) =>
+    send<Integration>("PUT", base(projectId) + `/integrations/${encodeURIComponent(source)}`, input),
+  deleteIntegration: (projectId: string, source: string) =>
+    send<void>("DELETE", base(projectId) + `/integrations/${encodeURIComponent(source)}`),
+  listWebhookEndpoints: (projectId: string) =>
+    request<WebhookEndpoint[]>(base(projectId) + "/webhook-endpoints"),
+  createWebhookEndpoint: (projectId: string, input: { name: string; url: string; secret?: string }) =>
+    send<WebhookEndpoint>("POST", base(projectId) + "/webhook-endpoints", input),
+  updateWebhookEndpoint: (projectId: string, endpointId: string,
+    patch: { name?: string; url?: string; secret?: string; enabled?: boolean }) =>
+    send<WebhookEndpoint>("PATCH", base(projectId) + `/webhook-endpoints/${endpointId}`, patch),
+  deleteWebhookEndpoint: (projectId: string, endpointId: string) =>
+    send<void>("DELETE", base(projectId) + `/webhook-endpoints/${endpointId}`),
+  listWebhookDeliveries: (projectId: string) =>
+    request<WebhookDelivery[]>(base(projectId) + "/webhook-deliveries"),
+  retryWebhookDelivery: (projectId: string, deliveryId: string) =>
+    send<WebhookDelivery>("POST", base(projectId) + `/webhook-deliveries/${deliveryId}/retry`),
+  listExternalEvents: (projectId: string) =>
+    request<ExternalEvent[]>(base(projectId) + "/external-events"),
+  listProjectRuns: (projectId: string) =>
+    request<ExternalRun[]>(base(projectId) + "/runs"),
+  listItemRuns: (projectId: string, itemId: string) =>
+    request<ExternalRun[]>(base(projectId) + `/items/${itemId}/runs`)
 }

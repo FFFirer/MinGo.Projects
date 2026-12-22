@@ -1,10 +1,10 @@
 import { For, Show, createEffect, createSignal, onCleanup, onSettled } from "solid-js"
 import {
-  Archive, ArchiveRestore, Copy, MessageSquare, Pencil, Send, X, createElement
+  Archive, ArchiveRestore, Copy, MessageSquare, Pencil, Play, Send, X, createElement
 } from "lucide"
 import {
   api, ApiError, errorMessage,
-  type Activity, type Comment, type Field, type Item, type Member, type Project
+  type Activity, type Comment, type ExternalRun, type Field, type Item, type Member, type Project
 } from "./api"
 import { MarkdownEditor } from "./MarkdownEditor"
 import { renderMarkdown } from "./markdown"
@@ -226,6 +226,7 @@ export function DetailDrawer(props: {
   const [showMoreProps, setShowMoreProps] = createSignal(false)
   const [comments, setComments] = createSignal<Comment[]>([])
   const [activities, setActivities] = createSignal<Activity[]>([])
+  const [runs, setRuns] = createSignal<ExternalRun[]>([])
   const [commentDraft, setCommentDraft] = createSignal("")
   const [commentError, setCommentError] = createSignal("")
   const [posting, setPosting] = createSignal(false)
@@ -268,15 +269,17 @@ export function DetailDrawer(props: {
   async function loadThread(itemId: string) {
     const token = ++threadSeq
     try {
-      const [threadComments, threadActivities] = await Promise.all([
+      const [threadComments, threadActivities, threadRuns] = await Promise.all([
         api.listComments(props.project.id, itemId),
-        api.listActivities(props.project.id, itemId)
+        api.listActivities(props.project.id, itemId),
+        api.listItemRuns(props.project.id, itemId)
       ])
       if (token !== threadSeq) return
       setComments(threadComments)
       setActivities(threadActivities)
+      setRuns(threadRuns)
     } catch {
-      if (token === threadSeq) { setComments([]); setActivities([]) }
+      if (token === threadSeq) { setComments([]); setActivities([]); setRuns([]) }
     }
   }
 
@@ -529,6 +532,30 @@ export function DetailDrawer(props: {
                   onChange={setCommentDraft} busy={posting()} submitLabel="发表评论"
                   onSubmit={postComment} error={commentError()} />
               </form>
+            </Show>
+          </section>
+
+          <section class="thread-section" aria-label="外部运行">
+            <h3>{createElement(Play)}外部运行</h3>
+            <Show when={runs().length > 0} fallback={<p class="hint">还没有外部运行记录。</p>}>
+              <ol class="run-list">
+                {runs().map(run => <li class="run-item" data-run-id={run.id} data-run-status={run.status}>
+                  <div class="run-head">
+                    <strong>{run.source}</strong>
+                    <span class={`run-status run-status-${run.status}`}>{run.status}</span>
+                    <time>{new Date(run.receivedAt).toLocaleString()}</time>
+                  </div>
+                  <p class="run-ref">运行标识：<code>{run.externalRunId}</code></p>
+                  <p class="run-ref">运行引用：<Show when={run.reference && /^https?:\/\//i.test(run.reference)}
+                    fallback={<span>{run.reference ?? run.externalRunId}</span>}>
+                    <a href={run.reference!} target="_blank" rel="noopener noreferrer" class="link">{run.reference}</a>
+                  </Show></p>
+                  <Show when={run.summary}><p class="run-summary">{run.summary}</p></Show>
+                  <Show when={run.result !== null && run.result !== undefined}>
+                    <pre class="run-result">{JSON.stringify(run.result, null, 2)}</pre>
+                  </Show>
+                </li>)}
+              </ol>
             </Show>
           </section>
 

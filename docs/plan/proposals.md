@@ -6,7 +6,7 @@
 
 [P5 前端功能提案索引与实施计划](p5-ui.md) 收录 19 项 P0 核心改造和 14 项 P1 增强功能，逐项列出依赖、设计、规格和验收任务。所有涉及 Web 的变更（含架构改进及后续恢复的 P4）遵循 [P5 联调与验收约定](p5-ui.md#跨提案联调)。已归档材料记录交付时行为，目标行为按对应增量规格切换。
 
-P1–P3 的 15 个工作包已归档，现行规格见 [OpenSpec 规格库](../../openspec/specs)。4A 实现与验证已完成并归档（见 [验证记录](../quality/p4a-verification.md)），其余 P4 提案暂缓实施。P5 P0-01 至 P0-19 已实施并通过回归（见 [P5 使用说明](../guides/p5-ui.md) 与 [P5 验证记录](../quality/p5-verification.md)），已完成独立验收并于 2026-12-22 归档；P0-06 的后续调整“设置页外壳全宽”同日归档。
+P1–P3 的 15 个工作包已归档，现行规格见 [OpenSpec 规格库](../../openspec/specs)。4A 实现与验证已完成并归档（见 [验证记录](../quality/p4a-verification.md)）；4B 外部事件与 4C 日期路线图已实现、完成验证并于 2026-12-22 归档（见 [外部事件使用说明](../guides/external-events.md)、[日期路线图使用说明](../guides/timeline-view.md)、[4B 验证记录](../quality/p4b-verification.md)、[4C 验证记录](../quality/p4c-verification.md)）；4D 已交付隔离可执行样例与评估报告并于 2026-12-22 归档，未上线候选功能（见 [可选能力评估使用说明](../guides/extension-evaluation.md)、[评估报告](../quality/p4d-extension-evaluation.md)）。P5 P0-01 至 P0-19 已实施并通过回归（见 [P5 使用说明](../guides/p5-ui.md) 与 [P5 验证记录](../quality/p5-verification.md)），已完成独立验收并于 2026-12-22 归档；P0-06 的后续调整“设置页外壳全宽”同日归档。
 
 | 工作包与提案 | 需求 | 前置 | 设计与验收 |
 | --- | --- | --- | --- |
@@ -26,9 +26,9 @@ P1–P3 的 15 个工作包已归档，现行规格见 [OpenSpec 规格库](../.
 | [3C 多端一致性](../../openspec/changes/archive/2026-12-19-p3c-live-updates/proposal.md) | R10 | 1B、3A、2D | [设计](../../openspec/changes/archive/2026-12-19-p3c-live-updates/design.md) · [规格](../../openspec/changes/archive/2026-12-19-p3c-live-updates/specs/live-updates/spec.md) · [任务](../../openspec/changes/archive/2026-12-19-p3c-live-updates/tasks.md) |
 | [3D 自托管发布](../../openspec/changes/archive/2026-12-19-p3d-self-hosting/proposal.md) | R11 | 2E、3B、3C | [设计](../../openspec/changes/archive/2026-12-19-p3d-self-hosting/design.md) · [规格](../../openspec/changes/archive/2026-12-19-p3d-self-hosting/specs/self-hosting/spec.md) · [任务](../../openspec/changes/archive/2026-12-19-p3d-self-hosting/tasks.md) |
 | [4A Agent 与 CLI](../../openspec/changes/archive/2026-12-22-p4a-agent-access/proposal.md) | R12 | 1F、3A、3B、3C、3D | [设计](../../openspec/changes/archive/2026-12-22-p4a-agent-access/design.md) · [规格](../../openspec/changes/archive/2026-12-22-p4a-agent-access/specs/agent-access/spec.md) · [任务](../../openspec/changes/archive/2026-12-22-p4a-agent-access/tasks.md) |
-| [4B 外部事件](../../openspec/changes/p4b-external-events/proposal.md) | R12 扩展 | 3B、3D | [设计](../../openspec/changes/p4b-external-events/design.md) · [规格](../../openspec/changes/p4b-external-events/specs/external-events/spec.md) · [任务](../../openspec/changes/p4b-external-events/tasks.md) |
-| [4C 日期路线图](../../openspec/changes/p4c-timeline-view/proposal.md) | R04、R05 扩展 | 2A、2B、2C | [设计](../../openspec/changes/p4c-timeline-view/design.md) · [规格](../../openspec/changes/p4c-timeline-view/specs/timeline-view/spec.md) · [任务](../../openspec/changes/p4c-timeline-view/tasks.md) |
-| [4D 可选能力评估](../../openspec/changes/p4d-extension-evaluation/proposal.md) | R01、R03、R04、R05 扩展 | 收集反馈 | [设计](../../openspec/changes/p4d-extension-evaluation/design.md) · [规格](../../openspec/changes/p4d-extension-evaluation/specs/extension-evaluation/spec.md) · [任务](../../openspec/changes/p4d-extension-evaluation/tasks.md) |
+| [4B 外部事件](../../openspec/changes/archive/2026-12-22-p4b-external-events/proposal.md) | R12 扩展 | 3B、3D | [设计](../../openspec/changes/archive/2026-12-22-p4b-external-events/design.md) · [规格](../../openspec/changes/archive/2026-12-22-p4b-external-events/specs/external-events/spec.md) · [任务](../../openspec/changes/archive/2026-12-22-p4b-external-events/tasks.md) |
+| [4C 日期路线图](../../openspec/changes/archive/2026-12-22-p4c-timeline-view/proposal.md) | R04、R05 扩展 | 2A、2B、2C | [设计](../../openspec/changes/archive/2026-12-22-p4c-timeline-view/design.md) · [规格](../../openspec/changes/archive/2026-12-22-p4c-timeline-view/specs/timeline-view/spec.md) · [任务](../../openspec/changes/archive/2026-12-22-p4c-timeline-view/tasks.md) |
+| [4D 可选能力评估](../../openspec/changes/archive/2026-12-22-p4d-extension-evaluation/proposal.md) | R01、R03、R04、R05 扩展 | 收集反馈 | [设计](../../openspec/changes/archive/2026-12-22-p4d-extension-evaluation/design.md) · [规格](../../openspec/changes/archive/2026-12-22-p4d-extension-evaluation/specs/extension-evaluation/spec.md) · [任务](../../openspec/changes/archive/2026-12-22-p4d-extension-evaluation/tasks.md) |
 
 ## 架构改进提案
 

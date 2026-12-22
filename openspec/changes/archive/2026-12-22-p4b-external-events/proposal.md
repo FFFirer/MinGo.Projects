@@ -2,9 +2,9 @@
 
 外部 Issue 和执行结果需要可重复投递的关联方式，同时保持项目业务状态独立。
 
-**4B 外部事件** · [实施路线图](../../../docs/plan/roadmap.md) · [需求 R12 扩展](../../../docs/design/product.md)
+**4B 外部事件** · [实施路线图](../../../../docs/plan/roadmap.md) · [需求 R12 扩展](../../../../docs/design/product.md)
 
-前置工作包括[3B](../archive/2026-12-19-p3b-collaboration-history/proposal.md)、[3D](../archive/2026-12-19-p3d-self-hosting/proposal.md)。本项按需启动。
+前置工作包括[3B](../2026-12-19-p3b-collaboration-history/proposal.md)、[3D](../2026-12-19-p3d-self-hosting/proposal.md)。本项按需启动。
 
 ## What Changes
 

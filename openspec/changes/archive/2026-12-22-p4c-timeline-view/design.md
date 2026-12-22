@@ -1,8 +1,8 @@
 ## Context
 
-**4C 日期路线图** · [实施路线图](../../../docs/plan/roadmap.md) · [需求 R04、R05 扩展](../../../docs/design/product.md)
+**4C 日期路线图** · [实施路线图](../../../../docs/plan/roadmap.md) · [需求 R04、R05 扩展](../../../../docs/design/product.md)
 
-前置工作包括[2A](../archive/2026-12-19-p2a-saved-views/proposal.md)、[2B](../archive/2026-12-19-p2b-table-editing/proposal.md)、[2C](../archive/2026-12-19-p2c-query-toolbar/proposal.md)。本项按需启动。
+前置工作包括[2A](../2026-12-19-p2a-saved-views/proposal.md)、[2B](../2026-12-19-p2b-table-editing/proposal.md)、[2C](../2026-12-19-p2c-query-toolbar/proposal.md)。本项按需启动。
 
 团队需要沿时间轴查看工作安排，并与现有表格使用同一批数据。涉及视图配置、日期字段编辑器、查询投影和时间轴组件。
 

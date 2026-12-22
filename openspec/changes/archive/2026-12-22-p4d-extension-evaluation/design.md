@@ -1,6 +1,6 @@
 ## Context
 
-**4D 可选能力评估** · [实施路线图](../../../docs/plan/roadmap.md) · [需求 R01、R03、R04、R05 扩展](../../../docs/design/product.md)
+**4D 可选能力评估** · [实施路线图](../../../../docs/plan/roadmap.md) · [需求 R01、R03、R04、R05 扩展](../../../../docs/design/product.md)
 
 前置工作包括用户反馈收集，路线图未指定硬性开发依赖。本项按需启动。
 

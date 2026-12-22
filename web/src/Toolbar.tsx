@@ -1,10 +1,10 @@
 import { Show, createSignal } from "solid-js"
 import {
-  ArrowUpDown, Columns3, Filter, Link, Plus, RotateCcw, Save, Search, Settings, Share2, Table2, X, createElement
+  ArrowUpDown, CalendarRange, Columns3, Filter, Link, Plus, RotateCcw, Save, Search, Settings, Share2, Table2, X, createElement
 } from "lucide"
 import type { Project, SavedView, ViewConfig } from "./api"
 import { FilterEditor } from "./FilterEditor"
-import { newCondition } from "./query"
+import { defaultTimelineFields, newCondition } from "./query"
 import { Spinner, notify, useNarrow } from "./ui"
 
 export function Toolbar(props: {
@@ -43,6 +43,13 @@ export function Toolbar(props: {
 
   function setConfig(patch: Partial<ViewConfig>, queryChanged = true) {
     props.onConfigChange({ ...props.config, ...patch }, queryChanged)
+  }
+
+  function setTimelineLayout() {
+    setConfig({
+      layout: "timeline",
+      ...defaultTimelineFields(props.project, props.config)
+    }, true)
   }
 
   function closeAllPopovers() {
@@ -208,6 +215,8 @@ export function Toolbar(props: {
             layout: "board",
             groupBy: props.config.groupBy || groupable()[0]?.id || null
           }, true)}>{createElement(Columns3)}看板</button>
+        <button type="button" aria-label="路线图布局" aria-pressed={props.config.layout === "timeline" ? "true" : "false"}
+          onClick={setTimelineLayout}>{createElement(CalendarRange)}路线图</button>
       </div>
       <Show when={props.canWrite}>
         <div class="popover-row">

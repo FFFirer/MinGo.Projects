@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { renderMarkdown } from "../../web/src/markdown.ts"
-import { normalizeConfig, queryFromConfig, replaceFieldEverywhere } from "../../web/src/query.ts"
+import { normalizeConfig, queryFromConfig, replaceFieldEverywhere, timelinePlacement, defaultTimelineFields, timelineRange } from "../../web/src/query.ts"
 
 // P0-15 Markdown rendering: safe, formatted and read-only task lists.
 const rendered = renderMarkdown([
@@ -88,5 +88,36 @@ assert.equal(replaced.sortBy, "priority2")
 assert.equal(replaced.groupBy, "priority2")
 assert.equal(replaced.columns[0].fieldId, "priority2")
 assert.equal(replaced.cardFields[0], "priority2")
+
+// P4C timeline helpers: inclusive calendar days, missing/reversed intervals, mapping persistence.
+const sameDay = timelinePlacement("2026-12-22", "2026-12-22")
+assert.equal(sameDay.kind, "valid")
+assert.equal(sameDay.days, 1)
+assert.equal(timelinePlacement("2026-12-20", "2026-12-24").days, 5)
+assert.equal(timelinePlacement("2026-12-22", null).kind, "missing")
+assert.equal(timelinePlacement("2026-12-25", "2026-12-22").kind, "reversed")
+const startField = { ...priorityField, id: "start", key: "start", name: "开始", type: "Date", choices: [] }
+const endField = { ...priorityField, id: "end", key: "end", name: "结束", type: "Date", choices: [] }
+const dateProject = { ...project, fields: [statusField, startField, endField] }
+const timelineDefaults = defaultTimelineFields(dateProject, { schemaVersion: 1, layout: "timeline" })
+assert.equal(timelineDefaults.startFieldId, "start")
+assert.equal(timelineDefaults.endFieldId, "end")
+const timelineConfig = normalizeConfig({
+  schemaVersion: 1, layout: "timeline", startFieldId: "start", endFieldId: "end",
+  filter: { op: "eq", fieldId: "status", value: "s1" }
+}, dateProject)
+assert.equal(timelineConfig.layout, "timeline")
+assert.equal(timelineConfig.startFieldId, "start")
+assert.equal(timelineConfig.endFieldId, "end")
+assert.equal(timelineConfig.filter.value, "s1")
+const timelineQuery = queryFromConfig(timelineConfig, "timeline")
+assert.equal(timelineQuery.groupBy, undefined)
+assert.equal(timelineQuery.filter.fieldId, "status")
+const replacedTimeline = replaceFieldEverywhere({
+  ...timelineConfig, startFieldId: "replace", endFieldId: "end"
+}, "replace", { ...startField, id: "replace" }, { ...startField, id: "start2" })
+assert.equal(replacedTimeline.startFieldId, "start2")
+assert.deepEqual(timelineRange([sameDay, timelinePlacement("2026-12-20", "2026-12-24")]).days.map(d => d.date),
+  ["2026-12-20", "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24"])
 
 console.log("PASS P5 unit: markdown safety/formatting and view draft helpers")

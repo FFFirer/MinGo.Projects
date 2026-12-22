@@ -9,7 +9,7 @@
 - P1 使用说明：[项目生命周期](docs/guides/project-lifecycle.md) · [工作项生命周期](docs/guides/work-item-lifecycle.md) · [字段定义](docs/guides/field-definitions.md) · [类型化字段读写](docs/guides/typed-field-values.md) · [统一查询](docs/guides/project-query.md) · [MCP 工具契约](docs/guides/mcp-contract.md)
 - P2 使用说明：[视图与导航](docs/guides/saved-views.md) · [表格与详情](docs/guides/table-editing.md) · [查询工具栏](docs/guides/query-toolbar.md) · [看板移动](docs/guides/board-moves.md) · [体验回归](docs/guides/experience-regression.md)
 - P3 使用说明：[身份与授权](docs/guides/project-access.md) · [协作记录](docs/guides/collaboration-history.md) · [多端一致性](docs/guides/live-updates.md) · [自托管发布](docs/guides/self-hosting.md)
-- P4 使用说明：[Agent 与 CLI 接入](docs/guides/agent-access.md) · [P4A 验证记录](docs/quality/p4a-verification.md)
+- P4 使用说明：[Agent 与 CLI 接入](docs/guides/agent-access.md) · [外部事件](docs/guides/external-events.md) · [日期路线图](docs/guides/timeline-view.md) · [可选能力评估](docs/guides/extension-evaluation.md) · [P4A 验证记录](docs/quality/p4a-verification.md) · [P4B 验证记录](docs/quality/p4b-verification.md) · [P4C 验证记录](docs/quality/p4c-verification.md) · [P4D 评估报告](docs/quality/p4d-extension-evaluation.md)
 - P5 使用说明：[P0 界面与交互（P0-01–P0-19）](docs/guides/p5-ui.md) · [P5 验证记录](docs/quality/p5-verification.md)
 - [原始设计对话](https://chatgpt.com/share/6b25568c-997c-83ee-9e17-096d838fb68f)
 
@@ -41,10 +41,13 @@ dotnet run --project tests/P1
 dotnet run --project tests/P2
 dotnet run --project tests/P3
 dotnet run --project tests/P4
+dotnet run --project tests/P4B
+dotnet run --project tests/P4C
+dotnet run --project tests/P4D
 pnpm --dir web build
 node tests/e2e/run.mjs
 ./tests/smoke.ps1
 openspec validate --all --strict
 ```
 
-`tests/P1` 覆盖数据核心、迁移升级与恢复、生命周期、并发版本、字段与选项回滚、类型化值、统一查询/游标分页及 MCP 进程内契约；`tests/P2` 覆盖视图迁移与保护、配置修复、看板移动与 Rank/冲突原子性；`tests/P3` 覆盖首位 Owner 初始化与登录注销、角色矩阵与最后 Owner 并发保护、User 字段、评论/父子/活动事务、SSE 授权与移除、412 当前快照、服务端 `isAdmin`/`/api/admin/capabilities` 授权与快速创建字段覆盖、备份恢复/密钥持久化/健康检查/迁移门禁。`tests/P4` 覆盖账户绑定工具令牌签发/撤销与摘要存储、真实 MCP Streamable HTTP 与 Cookie 隔离、按账户成员资格与角色的发现/执行权限（只读、降权、跨项目、移除、归档）、全部 14 个工作项协作/编辑/移动/归档工具、CLI 安全凭据输入/JSON/非零错误码、调用审计与日志脱敏，以及令牌/审计存储迁移与备份恢复。`tests/unit/p5.mjs`（由 e2e 先运行）验证 Markdown 安全渲染与视图草稿辅助函数。`tests/e2e/run.mjs` 使用临时库启动真实 API 与生产前端，按可访问名称覆盖 P2/P3 浏览器流程（登录页、评论、冲突保留输入与确认重新加载、实时同步、离线草稿等）、P4A 个人设置中的令牌签发/一次性明文关闭与撤销，以及 P5 P0-01–P0-19 的全部交互、设置、权限、空状态、响应式与主题回归。结果分别记录在 [P1](docs/quality/p1-verification.md)、[P2](docs/quality/p2-verification.md)、[P3](docs/quality/p3-verification.md)、[P4](docs/quality/p4a-verification.md)、[P5](docs/quality/p5-verification.md) 验证记录。`tests/smoke.ps1` 使用独立进程验证初始化、默认状态、更新回读和项目隔离；前端构建包含 TypeScript 检查。CI 流水线定义在 `.github/workflows/ci.yml`。
+`tests/P1` 覆盖数据核心、迁移升级与恢复、生命周期、并发版本、字段与选项回滚、类型化值、统一查询/游标分页及 MCP 进程内契约；`tests/P2` 覆盖视图迁移与保护、配置修复、看板移动与 Rank/冲突原子性；`tests/P3` 覆盖首位 Owner 初始化与登录注销、角色矩阵与最后 Owner 并发保护、User 字段、评论/父子/活动事务、SSE 授权与移除、412 当前快照、服务端 `isAdmin`/`/api/admin/capabilities` 授权与快速创建字段覆盖、备份恢复/密钥持久化/健康检查/迁移门禁。`tests/P4` 覆盖账户绑定工具令牌签发/撤销与摘要存储、真实 MCP Streamable HTTP 与 Cookie 隔离、按账户成员资格与角色的发现/执行权限（只读、降权、跨项目、移除、归档）、全部 14 个工作项协作/编辑/移动/归档工具、CLI 安全凭据输入/JSON/非零错误码、调用审计与日志脱敏，以及令牌/审计存储迁移与备份恢复。`tests/P4B` 覆盖外部事件签名/时间窗/回环拒绝、出站投递退避重试与失败记录、GitHub Issues 显式映射与幂等写入、外部运行引用与状态不变、迁移/外键/备份恢复；`tests/P4C` 覆盖日期路线图映射校验、统一查询投影、禁用字段修复和版本化日期更新；`tests/P4D` 仅运行隔离可执行评估样例（配置模板重映射、迭代边界、统计与查询一致性、自动化循环保护），不产品化候选功能。`tests/unit/p5.mjs`（由 e2e 先运行）验证 Markdown 安全渲染、视图草稿辅助函数及路线图日期投影辅助函数。`tests/e2e/run.mjs` 使用临时库启动真实 API 与生产前端，按可访问名称覆盖 P2/P3 浏览器流程（登录页、评论、冲突保留输入与确认重新加载、实时同步、离线草稿等）、P4A 个人设置中的令牌签发/一次性明文关闭与撤销、P4B 外部事件设置与详情抽屉运行引用、P4C 日期路线图创建/异常/改期同步，以及 P5 P0-01–P0-19 的全部交互、设置、权限、空状态、响应式与主题回归。结果分别记录在 [P1](docs/quality/p1-verification.md)、[P2](docs/quality/p2-verification.md)、[P3](docs/quality/p3-verification.md)、[P4](docs/quality/p4a-verification.md)、[P4B](docs/quality/p4b-verification.md)、[P4C](docs/quality/p4c-verification.md)、[P4D](docs/quality/p4d-extension-evaluation.md)、[P5](docs/quality/p5-verification.md) 验证记录。`tests/smoke.ps1` 使用独立进程验证初始化、默认状态、更新回读和项目隔离；前端构建包含 TypeScript 检查。CI 流水线定义在 `.github/workflows/ci.yml`。

@@ -29,7 +29,7 @@ export function displayFieldValue(
 }
 
 export function normalizeConfig(config: ViewConfig | undefined, project: Project): ViewConfig {
-  const layout = config?.layout === "board" ? "board" : "table"
+  const layout = config?.layout === "board" ? "board" : config?.layout === "timeline" ? "timeline" : "table"
   const status = project.fields.find(f => f.key === "status" && !f.disabled)
   const fields = [...project.fields].sort((a, b) => a.position - b.position)
   const existingColumns = Array.isArray(config?.columns) ? config!.columns! : []
@@ -46,6 +46,8 @@ export function normalizeConfig(config: ViewConfig | undefined, project: Project
     sortBy: config?.sortBy ?? null,
     descending: config?.descending ?? false,
     groupBy,
+    startFieldId: config?.startFieldId ?? null,
+    endFieldId: config?.endFieldId ?? null,
     columns,
     cardFields: config?.cardFields ?? (status ? [status.id] : [])
   }
@@ -55,7 +57,7 @@ export function cloneConfig(config: ViewConfig): ViewConfig {
   return JSON.parse(JSON.stringify(config)) as ViewConfig
 }
 
-export function queryFromConfig(config: ViewConfig, layout: "table" | "board", cursor?: string | null): ItemQuery {
+export function queryFromConfig(config: ViewConfig, layout: "table" | "board" | "timeline", cursor?: string | null): ItemQuery {
   const groupField = layout === "board" ? config.groupBy ?? null : null
   return {
     search: config.search?.trim() ? config.search.trim() : undefined,
@@ -69,9 +71,65 @@ export function queryFromConfig(config: ViewConfig, layout: "table" | "board", c
   }
 }
 
-export function baseQueryKey(projectId: string, viewId: string, config: ViewConfig, layout: "table" | "board") {
+export function baseQueryKey(projectId: string, viewId: string, config: ViewConfig, layout: "table" | "board" | "timeline") {
   const q = queryFromConfig(config, layout)
   return JSON.stringify({ projectId, viewId, q })
+}
+
+export function timelineDateFields(project: Project) {
+  return [...project.fields]
+    .filter(f => !f.disabled && f.type === "Date")
+    .sort((a, b) => a.position - b.position)
+}
+
+export function defaultTimelineFields(project: Project, config: ViewConfig) {
+  const dates = timelineDateFields(project)
+  return {
+    startFieldId: config.startFieldId ?? dates[0]?.id ?? null,
+    endFieldId: config.endFieldId ?? dates[1]?.id ?? dates[0]?.id ?? null
+  }
+}
+
+export function parseCalendarDate(value: unknown): number | null {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null
+  const [year, month, day] = value.split("-").map(Number)
+  const time = Date.UTC(year, month - 1, day)
+  const date = new Date(time)
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null
+  return time
+}
+
+export type TimelinePlacement =
+  | { kind: "valid"; start: string; end: string; startMs: number; endMs: number; days: number }
+  | { kind: "missing" }
+  | { kind: "reversed"; start: string; end: string }
+
+export function timelinePlacement(start: unknown, end: unknown): TimelinePlacement {
+  const startMs = parseCalendarDate(start)
+  const endMs = parseCalendarDate(end)
+  if (startMs === null || endMs === null) return { kind: "missing" }
+  const startText = start as string
+  const endText = end as string
+  if (endMs < startMs) return { kind: "reversed", start: startText, end: endText }
+  return {
+    kind: "valid", start: startText, end: endText, startMs, endMs,
+    days: Math.round((endMs - startMs) / 86_400_000) + 1
+  }
+}
+
+export function timelineRange(placements: TimelinePlacement[]) {
+  const valid = placements.filter((p): p is Extract<TimelinePlacement, { kind: "valid" }> => p.kind === "valid")
+  if (valid.length === 0) return { days: [] as { date: string; label: string }[], minMs: 0 }
+  const minMs = Math.min(...valid.map(p => p.startMs))
+  const maxMs = Math.max(...valid.map(p => p.endMs))
+  const days: { date: string; label: string }[] = []
+  for (let time = minMs; time <= maxMs; time += 86_400_000) {
+    const date = new Date(time)
+    const value = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}-${String(date.getUTCDate()).padStart(2, "0")}`
+    const label = `${String(date.getUTCMonth() + 1).padStart(2, "0")}-${String(date.getUTCDate()).padStart(2, "0")}`
+    days.push({ date: value, label })
+  }
+  return { days, minMs }
 }
 
 export function operatorsFor(type: string): string[] {
@@ -135,6 +193,8 @@ export function replaceFieldEverywhere(config: ViewConfig, oldId: string, oldFie
     filter: config.filter ? replaceFilter(config.filter) : config.filter,
     sortBy: config.sortBy === oldId ? newId : config.sortBy,
     groupBy: config.groupBy === oldId ? newId : config.groupBy,
+    startFieldId: config.startFieldId === oldId ? newId : config.startFieldId,
+    endFieldId: config.endFieldId === oldId ? newId : config.endFieldId,
     columns: config.columns?.map(c => c.fieldId === oldId ? { ...c, fieldId: newId } : c),
     cardFields: config.cardFields?.map(id => id === oldId ? newId : id)
   }

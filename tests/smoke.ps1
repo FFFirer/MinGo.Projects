@@ -8,10 +8,11 @@ $url = "http://127.0.0.1:$port"
 $api = "$url/api/projects"
 $proc = Start-Process dotnet -WorkingDirectory $root -ArgumentList @(
     'bin/Debug/net10.0/Projects.dll', '--environment', 'Development', '--urls', $url,
-    '--ConnectionStrings:Projects', ('"Data Source=' + $db + '"')
+    '--ConnectionStrings:Projects', ('"Data Source=' + $db + '"'),
+    '--Vite:Server:AutoRun=false', '--Logging:LogLevel:Warning'
 ) -WindowStyle Hidden -PassThru
 try {
-    for ($i = 0; $i -lt 40; $i++) {
+    for ($i = 0; $i -lt 80; $i++) {
         try { $null = Invoke-RestMethod "$url/api/auth/status"; break }
         catch { Start-Sleep -Milliseconds 250 }
     }
