@@ -26,4 +26,4 @@
 
 ## 查询对照
 
-工具栏最终调用 `POST /api/projects/{projectId}/items/query`。等价条件可通过接口或 MCP `query_items` 复用校验与结果集；开发环境可在表格/看板之间切换并比较 `data-item-id` 集合与接口返回 ID 集合。
+工具栏最终调用 `POST /api/v1/projects/{projectId}/items/query`。等价条件可通过接口或 MCP `query_items` 复用校验与结果集；开发环境可在表格/看板之间切换并比较 `data-item-id` 集合与接口返回 ID 集合。

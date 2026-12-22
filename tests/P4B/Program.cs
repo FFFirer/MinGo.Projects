@@ -136,30 +136,30 @@ try
     using var owner = Client(baseUrl);
     await Login(owner, baseUrl, "owner", "secret");
     using var anon = Client(baseUrl);
-    var ownerUser = await Api(owner, baseUrl, "GET", "/api/auth/me");
+    var ownerUser = await Api(owner, baseUrl, "GET", "/api/v1/auth/me");
     var ownerId = Guid.Parse(ownerUser["id"]!.ToString());
 
-    var project = await Api(owner, baseUrl, "POST", "/api/projects",
+    var project = await Api(owner, baseUrl, "POST", "/api/v1/projects",
         new { name = "External Events", statuses = new[] { "Todo", "Dev", "Done" } }, 201);
     var projectId = Guid.Parse(project["id"]!.ToString());
     var statusFieldId = Guid.Parse(project["fields"]![0]!["id"]!.ToString());
     var statusDefault = Guid.Parse(project["fields"]![0]!["choices"]![0]!["id"]!.ToString());
-    var priority = await Api(owner, baseUrl, "POST", $"/api/projects/{projectId}/fields/",
+    var priority = await Api(owner, baseUrl, "POST", $"/api/v1/projects/{projectId}/fields/",
         new { key = "priority", name = "Priority", type = "SingleSelect", choices = new[] { "Low", "Urgent" } });
     var priorityFieldId = Guid.Parse(priority["id"]!.ToString());
     var urgentChoiceId = Guid.Parse(priority["choices"]![1]!["id"]!.ToString());
-    var notes = await Api(owner, baseUrl, "POST", $"/api/projects/{projectId}/fields/",
+    var notes = await Api(owner, baseUrl, "POST", $"/api/v1/projects/{projectId}/fields/",
         new { key = "notes", name = "Notes", type = "Text" });
     var notesFieldId = Guid.Parse(notes["id"]!.ToString());
-    var editorUser = await Api(owner, baseUrl, "POST", "/api/users",
+    var editorUser = await Api(owner, baseUrl, "POST", "/api/v1/users",
         new { username = "editor", displayName = "Editor", password = "secret" }, 201);
-    var viewerUser = await Api(owner, baseUrl, "POST", "/api/users",
+    var viewerUser = await Api(owner, baseUrl, "POST", "/api/v1/users",
         new { username = "viewer", displayName = "Viewer", password = "secret" }, 201);
-    await Api(owner, baseUrl, "POST", "/api/users",
+    await Api(owner, baseUrl, "POST", "/api/v1/users",
         new { username = "outsider", displayName = "Outsider", password = "secret" }, 201);
-    await Api(owner, baseUrl, "POST", $"/api/projects/{projectId}/members",
+    await Api(owner, baseUrl, "POST", $"/api/v1/projects/{projectId}/members",
         new { username = "editor", role = "Editor" }, 201);
-    await Api(owner, baseUrl, "POST", $"/api/projects/{projectId}/members",
+    await Api(owner, baseUrl, "POST", $"/api/v1/projects/{projectId}/members",
         new { username = "viewer", role = "Viewer" }, 201);
     using var editor = Client(baseUrl);
     await Login(editor, baseUrl, "editor", "secret");
@@ -169,9 +169,9 @@ try
     await Login(outsider, baseUrl, "outsider", "secret");
 
     // 1.2 GitHub integration explicit mapping and permission checks.
-    await Api(editor, baseUrl, "PUT", $"/api/projects/{projectId}/integrations/github",
+    await Api(editor, baseUrl, "PUT", $"/api/v1/projects/{projectId}/integrations/github",
         new { secret = "nope", mapping = new { } }, 403);
-    var badMapping = await Raw(owner, baseUrl + $"/api/projects/{projectId}/integrations/github", HttpMethod.Put,
+    var badMapping = await Raw(owner, baseUrl + $"/api/v1/projects/{projectId}/integrations/github", HttpMethod.Put,
         JsonSerializer.Serialize(new
         {
             secret = "secret",
@@ -182,7 +182,7 @@ try
             }
         }), []);
     Check(badMapping.Status == 400 && badMapping.Text.Contains("invalid_mapping"), "mapping requires select fields with valid choice");
-    var integration = await Api(owner, baseUrl, "PUT", $"/api/projects/{projectId}/integrations/github", new
+    var integration = await Api(owner, baseUrl, "PUT", $"/api/v1/projects/{projectId}/integrations/github", new
     {
         secret = "github-secret",
         mapping = new
@@ -192,18 +192,18 @@ try
         }
     });
     Check(integration["secret"]!.ToString() == "github-secret" &&
-        integration["webhookPath"]!.ToString() == $"/api/webhooks/{projectId}/github" &&
+        integration["webhookPath"]!.ToString() == $"/api/v1/webhooks/{projectId}/github" &&
         integration["mapping"]!["title"]!.GetValue<bool>() &&
         !integration["mapping"]!["body"]!.GetValue<bool>() &&
         integration["mapping"]!["labels"]!.AsArray().Count == 1, "GitHub mapping saved explicitly");
-    var integrationList = await Api(owner, baseUrl, "GET", $"/api/projects/{projectId}/integrations");
+    var integrationList = await Api(owner, baseUrl, "GET", $"/api/v1/projects/{projectId}/integrations");
     Check(integrationList.AsArray().Count == 1 && integrationList[0]!["source"]!.ToString() == "github",
         "integration list returns configured source");
-    Check((await Raw(editor, baseUrl + $"/api/projects/{projectId}/integrations", HttpMethod.Get, null, [])).Status == 403,
+    Check((await Raw(editor, baseUrl + $"/api/v1/projects/{projectId}/integrations", HttpMethod.Get, null, [])).Status == 403,
         "Editor cannot read integration secrets");
-    Check((await Raw(viewer, baseUrl + $"/api/projects/{projectId}/integrations/github", HttpMethod.Put,
+    Check((await Raw(viewer, baseUrl + $"/api/v1/projects/{projectId}/integrations/github", HttpMethod.Put,
         JsonSerializer.Serialize(new { secret = "x" }), [])).Status == 403, "Viewer cannot configure integrations");
-    Check((await Raw(outsider, baseUrl + $"/api/webhooks/{projectId}/unknown", HttpMethod.Post,
+    Check((await Raw(outsider, baseUrl + $"/api/v1/webhooks/{projectId}/unknown", HttpMethod.Post,
         "{}", [])).Status == 404, "webhook for unconfigured source is not found");
 
     // 2.1 invalid signature, stale timestamp and self-loop have no business side effects.
@@ -254,7 +254,7 @@ try
     Check(created.Status == 200 && created.Text.Contains("\"status\":\"created\""), $"create webhook accepted: {created.Text}");
     var createdAck = JsonNode.Parse(created.Text)!;
     var itemId = Guid.Parse(createdAck["workItemId"]!.ToString());
-    var itemsAfterCreate = await Api(owner, baseUrl, "GET", $"/api/projects/{projectId}/items");
+    var itemsAfterCreate = await Api(owner, baseUrl, "GET", $"/api/v1/projects/{projectId}/items");
     Check(itemsAfterCreate.AsArray().Count == 1, "create event creates one work item");
     var createdItem = itemsAfterCreate[0]!;
     Check(createdItem["title"]!.ToString() == "Issue One" &&
@@ -267,12 +267,12 @@ try
     // Replaying the same event ID is a delivery replay, not an object update.
     var replay = await SendWebhook(anon, baseUrl, projectId, "github", "github-secret", createBody);
     Check(replay.Status == 200 && replay.Text.Contains("\"status\":\"duplicate\""), "same event ID is duplicate delivery");
-    var listAfterReplay = await Api(owner, baseUrl, "GET", $"/api/projects/{projectId}/items");
+    var listAfterReplay = await Api(owner, baseUrl, "GET", $"/api/v1/projects/{projectId}/items");
     Check(listAfterReplay.AsArray().Count == 1 &&
         listAfterReplay[0]!["version"]!.GetValue<long>() == versionAfterCreate, "duplicate delivery has no side effects");
 
     // Set an unrelated field to prove later updates only touch mapped fields.
-    var noted = await Api(owner, baseUrl, "PUT", $"/api/projects/{projectId}/items/{itemId}/fields/{notesFieldId}",
+    var noted = await Api(owner, baseUrl, "PUT", $"/api/v1/projects/{projectId}/items/{itemId}/fields/{notesFieldId}",
         new { value = "keep me" }, version: (int)versionAfterCreate);
     Check(FieldValue(noted, notesFieldId) == "keep me", "unmapped field set before update");
     var versionBeforeUpdate = noted["version"]!.GetValue<long>();
@@ -291,14 +291,14 @@ try
     });
     var updated = await SendWebhook(anon, baseUrl, projectId, "github", "github-secret", updateBody);
     Check(updated.Status == 200 && updated.Text.Contains("\"status\":\"updated\""), $"update webhook accepted: {updated.Text}");
-    var itemAfterUpdate = await Api(owner, baseUrl, "GET", $"/api/projects/{projectId}/items/{itemId}");
+    var itemAfterUpdate = await Api(owner, baseUrl, "GET", $"/api/v1/projects/{projectId}/items/{itemId}");
     Check(itemAfterUpdate["title"]!.ToString() == "Issue One Updated" &&
         itemAfterUpdate["body"]!.ToString() == "" &&
         FieldValue(itemAfterUpdate, notesFieldId) == "keep me" &&
         FieldValue(itemAfterUpdate, priorityFieldId) == urgentChoiceId.ToString() &&
         itemAfterUpdate["version"]!.GetValue<long>() == versionBeforeUpdate + 1,
         "update changes only mapped fields and increments version once");
-    var allItems = await Api(owner, baseUrl, "GET", $"/api/projects/{projectId}/items");
+    var allItems = await Api(owner, baseUrl, "GET", $"/api/v1/projects/{projectId}/items");
     Check(allItems.AsArray().Count == 1, "issue update never creates another work item");
     await using (var mappingCheck = new ProjectsDb(dbOptions))
     {
@@ -317,14 +317,14 @@ try
         issue = new { id = 9001, number = 42, title = "Issue One GitHub", body = "ignored", labels = Array.Empty<object>() }
     });
     var ghTimestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-    var ghResponse = await Raw(anon, baseUrl + $"/api/webhooks/{projectId}/github", HttpMethod.Post, ghBody, [
+    var ghResponse = await Raw(anon, baseUrl + $"/api/v1/webhooks/{projectId}/github", HttpMethod.Post, ghBody, [
         ("X-Mingo-Timestamp", ghTimestamp.ToString()),
         ("X-Hub-Signature-256", WebhookSignature.SignBody("github-secret", ghBody)),
         ("X-GitHub-Event", "issues"),
         ("X-GitHub-Delivery", "gh-delivery-1")
     ]);
     Check(ghResponse.Status == 200 && ghResponse.Text.Contains("\"status\":\"updated\""), "GitHub signature/header event accepted");
-    var itemAfterGitHub = await Api(owner, baseUrl, "GET", $"/api/projects/{projectId}/items/{itemId}");
+    var itemAfterGitHub = await Api(owner, baseUrl, "GET", $"/api/v1/projects/{projectId}/items/{itemId}");
     Check(itemAfterGitHub["title"]!.ToString() == "Issue One GitHub" &&
         itemAfterGitHub["body"]!.ToString() == "" &&
         FieldValue(itemAfterGitHub, notesFieldId) == "keep me" &&
@@ -336,17 +336,17 @@ try
     var unknownUpdate = await SendWebhook(anon, baseUrl, projectId, "github", "github-secret", updateBody.Replace("9001", "9999").Replace("evt-update-1", "evt-unknown"));
     Check(unknownUpdate.Status == 200 && unknownUpdate.Text.Contains("issue_not_mapped"),
         "update for unmapped issue is ignored without side effects");
-    var afterExtra = await Api(owner, baseUrl, "GET", $"/api/projects/{projectId}/items");
+    var afterExtra = await Api(owner, baseUrl, "GET", $"/api/v1/projects/{projectId}/items");
     Check(afterExtra.AsArray().Count == 1, "duplicate create and unmapped update keep single item");
     passed.Add("PASS 1.2/2.2 GitHub explicit mapping, event replay dedupe, single linked item and mapped-only updates");
 
     // 1.3 external runs, one failed and one succeeded, without changing business status.
-    var execution = await Api(owner, baseUrl, "PUT", $"/api/projects/{projectId}/integrations/execution", new
+    var execution = await Api(owner, baseUrl, "PUT", $"/api/v1/projects/{projectId}/integrations/execution", new
     {
         secret = "exec-secret"
     });
-    Check(execution["webhookPath"]!.ToString() == $"/api/webhooks/{projectId}/execution", "execution integration configured");
-    var beforeRun = await Api(owner, baseUrl, "GET", $"/api/projects/{projectId}/items/{itemId}");
+    Check(execution["webhookPath"]!.ToString() == $"/api/v1/webhooks/{projectId}/execution", "execution integration configured");
+    var beforeRun = await Api(owner, baseUrl, "GET", $"/api/v1/projects/{projectId}/items/{itemId}");
     var runFailed = await SendWebhook(anon, baseUrl, projectId, "execution", "exec-secret", JsonSerializer.Serialize(new
     {
         eventId = "run-event-1", type = "run.completed",
@@ -374,7 +374,7 @@ try
         payload = new { workItemId = itemId, runId = "run-101", status = "failed" }
     }));
     Check(runDuplicate.Status == 200 && runDuplicate.Text.Contains("\"status\":\"duplicate\""), "duplicate run event ignored");
-    var runs = await Api(owner, baseUrl, "GET", $"/api/projects/{projectId}/items/{itemId}/runs");
+    var runs = await Api(owner, baseUrl, "GET", $"/api/v1/projects/{projectId}/items/{itemId}/runs");
     var runList = runs.AsArray();
     Check(runList.Count == 2 &&
         runList.Any(r => r!["externalRunId"]!.ToString() == "run-101" &&
@@ -386,56 +386,56 @@ try
             r["reference"]!.ToString() == "https://ci.example/runs/102" &&
             r["result"]!["exitCode"]!.GetValue<int>() == 0),
         "both run references and results are visible");
-    var projectRuns = await Api(owner, baseUrl, "GET", $"/api/projects/{projectId}/runs");
+    var projectRuns = await Api(owner, baseUrl, "GET", $"/api/v1/projects/{projectId}/runs");
     Check(projectRuns.AsArray().Count == 2, "project runs list includes both references");
-    var viewerRuns = await Api(viewer, baseUrl, "GET", $"/api/projects/{projectId}/items/{itemId}/runs");
+    var viewerRuns = await Api(viewer, baseUrl, "GET", $"/api/v1/projects/{projectId}/items/{itemId}/runs");
     Check(viewerRuns.AsArray().Count == 2, "Viewer can view external runs");
-    Check((await Raw(outsider, baseUrl + $"/api/projects/{projectId}/items/{itemId}/runs", HttpMethod.Get, null, [])).Status == 404,
+    Check((await Raw(outsider, baseUrl + $"/api/v1/projects/{projectId}/items/{itemId}/runs", HttpMethod.Get, null, [])).Status == 404,
         "outsider cannot view runs");
-    var afterRun = await Api(owner, baseUrl, "GET", $"/api/projects/{projectId}/items/{itemId}");
+    var afterRun = await Api(owner, baseUrl, "GET", $"/api/v1/projects/{projectId}/items/{itemId}");
     Check(FieldValue(afterRun, statusFieldId) == statusDefault.ToString() &&
         afterRun["version"]!.GetValue<long>() == beforeRun["version"]!.GetValue<long>() &&
         FieldValue(afterRun, notesFieldId) == "keep me",
         "external runs never change work item status or values");
-    await Api(editor, baseUrl, "GET", $"/api/projects/{projectId}/runs");
+    await Api(editor, baseUrl, "GET", $"/api/v1/projects/{projectId}/runs");
     passed.Add("PASS 1.3/2.3 multiple external runs with references/results recorded and business status unchanged");
 
     // 1.1 outbound signed delivery with retry/backoff and final failure record.
-    var deliveryProject = await Api(owner, baseUrl, "POST", "/api/projects",
+    var deliveryProject = await Api(owner, baseUrl, "POST", "/api/v1/projects",
         new { name = "Webhook Delivery", statuses = new[] { "Todo", "Done" } }, 201);
     var deliveryProjectId = Guid.Parse(deliveryProject["id"]!.ToString());
-    await Api(owner, baseUrl, "POST", $"/api/projects/{deliveryProjectId}/members",
+    await Api(owner, baseUrl, "POST", $"/api/v1/projects/{deliveryProjectId}/members",
         new { username = "editor", role = "Editor" }, 201);
-    await Api(owner, baseUrl, "POST", $"/api/projects/{deliveryProjectId}/members",
+    await Api(owner, baseUrl, "POST", $"/api/v1/projects/{deliveryProjectId}/members",
         new { username = "viewer", role = "Viewer" }, 201);
-    var transientEndpoint = await Api(owner, baseUrl, "POST", $"/api/projects/{deliveryProjectId}/webhook-endpoints", new
+    var transientEndpoint = await Api(owner, baseUrl, "POST", $"/api/v1/projects/{deliveryProjectId}/webhook-endpoints", new
     {
         name = "Transient", url = $"{targetRoot}/transient", secret = "target-secret"
     }, 201);
-    var failEndpoint = await Api(owner, baseUrl, "POST", $"/api/projects/{deliveryProjectId}/webhook-endpoints", new
+    var failEndpoint = await Api(owner, baseUrl, "POST", $"/api/v1/projects/{deliveryProjectId}/webhook-endpoints", new
     {
         name = "Fail", url = $"{targetRoot}/fail", secret = "target-secret"
     }, 201);
     Check(transientEndpoint["secret"]!.ToString() == "target-secret" &&
         transientEndpoint["enabled"]!.GetValue<bool>(), "webhook endpoint create returns config");
-    var endpoints = await Api(owner, baseUrl, "GET", $"/api/projects/{deliveryProjectId}/webhook-endpoints");
+    var endpoints = await Api(owner, baseUrl, "GET", $"/api/v1/projects/{deliveryProjectId}/webhook-endpoints");
     Check(endpoints.AsArray().Count == 2, "webhook endpoints listed");
-    Check((await Raw(editor, baseUrl + $"/api/projects/{deliveryProjectId}/webhook-endpoints", HttpMethod.Get, null, [])).Status == 403,
+    Check((await Raw(editor, baseUrl + $"/api/v1/projects/{deliveryProjectId}/webhook-endpoints", HttpMethod.Get, null, [])).Status == 403,
         "Editor cannot manage webhook endpoints");
-    var generated = await Api(owner, baseUrl, "POST", $"/api/projects/{deliveryProjectId}/webhook-endpoints", new
+    var generated = await Api(owner, baseUrl, "POST", $"/api/v1/projects/{deliveryProjectId}/webhook-endpoints", new
     {
         name = "Temporary", url = $"{targetRoot}/ok"
     }, 201);
     Check(generated["secret"]!.ToString()!.StartsWith("whsec_", StringComparison.Ordinal), "endpoint secret generated when omitted");
-    var patchedEndpoint = await Api(owner, baseUrl, "PATCH", $"/api/projects/{deliveryProjectId}/webhook-endpoints/{generated["id"]}", new
+    var patchedEndpoint = await Api(owner, baseUrl, "PATCH", $"/api/v1/projects/{deliveryProjectId}/webhook-endpoints/{generated["id"]}", new
     {
         name = "Temporary Renamed", enabled = false
     });
     Check(patchedEndpoint["name"]!.ToString() == "Temporary Renamed" && !patchedEndpoint["enabled"]!.GetValue<bool>(),
         "webhook endpoint patch updates fields");
-    await Api(owner, baseUrl, "DELETE", $"/api/projects/{deliveryProjectId}/webhook-endpoints/{generated["id"]}", status: 204);
+    await Api(owner, baseUrl, "DELETE", $"/api/v1/projects/{deliveryProjectId}/webhook-endpoints/{generated["id"]}", status: 204);
 
-    var deliveryItem = await Api(owner, baseUrl, "POST", $"/api/projects/{deliveryProjectId}/items",
+    var deliveryItem = await Api(owner, baseUrl, "POST", $"/api/v1/projects/{deliveryProjectId}/items",
         new { title = "Trigger delivery" }, 201);
     var settlement = await WaitForAsync(async () =>
     {
@@ -479,20 +479,20 @@ try
             JsonNode.Parse(hit.Body)!["type"]!.ToString() == "item.changed",
             "outbound request is signed with timestamp and carries event identity without secrets");
     }
-    var deliveriesDto = await Api(viewer, baseUrl, "GET", $"/api/projects/{deliveryProjectId}/webhook-deliveries");
+    var deliveriesDto = await Api(viewer, baseUrl, "GET", $"/api/v1/projects/{deliveryProjectId}/webhook-deliveries");
     var deliveryRows = deliveriesDto.AsArray();
     Check(deliveryRows.Count == 2 &&
         deliveryRows.Any(d => d!["status"]!.ToString() == "delivered" && d["attemptCount"]!.GetValue<int>() == 3 &&
             d["attemptHistory"]!.AsArray().Count == 3) &&
         deliveryRows.Any(d => d!["status"]!.ToString() == "failed" && d["lastStatusCode"]!.GetValue<int>() == 500),
         "delivery API exposes final states and attempt histories");
-    var retryOnDelivered = await Raw(owner, baseUrl + $"/api/projects/{deliveryProjectId}/webhook-deliveries/{transientDelivery.Id}/retry",
+    var retryOnDelivered = await Raw(owner, baseUrl + $"/api/v1/projects/{deliveryProjectId}/webhook-deliveries/{transientDelivery.Id}/retry",
         HttpMethod.Post, null, []);
     Check(retryOnDelivered.Status == 409 && retryOnDelivered.Text.Contains("delivery_not_failed"),
         "only failed deliveries can be retried manually");
     var failedDto = deliveryRows.Single(d => d!["id"]!.ToString() == failDelivery.Id.ToString())!;
     var retried = await Api(owner, baseUrl, "POST",
-        $"/api/projects/{deliveryProjectId}/webhook-deliveries/{failDelivery.Id}/retry");
+        $"/api/v1/projects/{deliveryProjectId}/webhook-deliveries/{failDelivery.Id}/retry");
     Check(failedDto["status"]!.ToString() == "failed" && retried["status"]!.ToString() == "pending",
         "failed delivery can be queued for manual retry");
     var resettled = await WaitForAsync(async () =>
@@ -539,21 +539,21 @@ try
         var restoredRoot = restoredHost.Urls.Single();
         using var restoredOwner = Client(restoredRoot);
         await Login(restoredOwner, restoredRoot, "owner", "secret");
-        var restoredRuns = await Api(restoredOwner, restoredRoot, "GET", $"/api/projects/{projectId}/items/{itemId}/runs");
+        var restoredRuns = await Api(restoredOwner, restoredRoot, "GET", $"/api/v1/projects/{projectId}/items/{itemId}/runs");
         Check(restoredRuns.AsArray().Count == 2 &&
             restoredRuns.AsArray().All(r => r!["externalRunId"]!.ToString() != "run-999") &&
             restoredRuns.AsArray().Any(r => r!["externalRunId"]!.ToString() == "run-101"),
             "restore returns pre-backup runs only");
-        var restoredEvents = await Api(restoredOwner, restoredRoot, "GET", $"/api/projects/{projectId}/external-events");
+        var restoredEvents = await Api(restoredOwner, restoredRoot, "GET", $"/api/v1/projects/{projectId}/external-events");
         Check(restoredEvents.AsArray().Count == 7 &&
             restoredEvents.AsArray().Any(e => e!["externalEventId"]!.ToString() == "evt-create-1" &&
                 e["sourceChain"] != null && e["outcome"]!.ToString() == "issue_created"),
             "restored events include source chain and outcome");
-        var restoredItem = await Api(restoredOwner, restoredRoot, "GET", $"/api/projects/{projectId}/items/{itemId}");
+        var restoredItem = await Api(restoredOwner, restoredRoot, "GET", $"/api/v1/projects/{projectId}/items/{itemId}");
         Check(restoredItem["title"]!.ToString() == "Issue One GitHub" &&
             FieldValue(restoredItem, notesFieldId) == "keep me", "restored mapped work item state intact");
         var restoredDeliveries = await Api(restoredOwner, restoredRoot, "GET",
-            $"/api/projects/{deliveryProjectId}/webhook-deliveries");
+            $"/api/v1/projects/{deliveryProjectId}/webhook-deliveries");
         Check(restoredDeliveries.AsArray().Count == 2, "restored deliveries available through API");
         await restoredHost.StopAsync();
     }
@@ -600,7 +600,7 @@ static async Task<(int Status, string Text)> SendWebhook(HttpClient http, string
 {
     var ts = timestamp ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
     var sig = signature ?? WebhookSignature.Sign(secret, ts, body);
-    using var request = new HttpRequestMessage(HttpMethod.Post, $"{root}/api/webhooks/{projectId}/{source}")
+    using var request = new HttpRequestMessage(HttpMethod.Post, $"{root}/api/v1/webhooks/{projectId}/{source}")
     {
         Content = new StringContent(body, Encoding.UTF8, "application/json")
     };
@@ -635,7 +635,7 @@ static HttpClient Client(string root) =>
 
 static async Task Setup(HttpClient http, string root)
 {
-    using var response = await http.PostAsJsonAsync(root + "/api/auth/setup",
+    using var response = await http.PostAsJsonAsync(root + "/api/v1/auth/setup",
         new { username = "owner", displayName = "Owner", password = "secret" });
     var text = await response.Content.ReadAsStringAsync();
     Check(response.StatusCode == HttpStatusCode.Created, $"setup failed: {response.StatusCode} {text}");
@@ -643,7 +643,7 @@ static async Task Setup(HttpClient http, string root)
 
 static async Task Login(HttpClient http, string root, string username, string password)
 {
-    using var response = await http.PostAsJsonAsync(root + "/api/auth/login", new { username, password });
+    using var response = await http.PostAsJsonAsync(root + "/api/v1/auth/login", new { username, password });
     Check(response.IsSuccessStatusCode, $"login failed: {response.StatusCode} {await response.Content.ReadAsStringAsync()}");
 }
 

@@ -504,7 +504,7 @@ export function WorkspacePage() {
   function openEvents(projectId: string) {
     closeEvents()
     if (typeof EventSource === "undefined") return
-    const source = new EventSource(`/api/projects/${projectId}/events`)
+    const source = new EventSource(`/api/v1/projects/${projectId}/events`)
     eventSource = source
     source.addEventListener("item.changed", () => scheduleLiveRefresh(projectId))
     source.addEventListener("project.changed", () => scheduleLiveRefresh(projectId))

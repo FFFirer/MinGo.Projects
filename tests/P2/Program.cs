@@ -364,18 +364,18 @@ finally
 }
 
 static HttpClient Client(string root) =>
-    new(new HttpClientHandler { CookieContainer = new CookieContainer() }) { BaseAddress = new Uri(root + "/api/projects/") };
+    new(new HttpClientHandler { CookieContainer = new CookieContainer() }) { BaseAddress = new Uri(root + "/api/v1/projects/") };
 
 static async Task Setup(HttpClient http, string root)
 {
-    using var response = await http.PostAsJsonAsync(root + "/api/auth/setup",
+    using var response = await http.PostAsJsonAsync(root + "/api/v1/auth/setup",
         new { username = "owner", displayName = "Owner", password = "secret" });
     Check(response.IsSuccessStatusCode, $"setup failed: {response.StatusCode} {await response.Content.ReadAsStringAsync()}");
 }
 
 static async Task Login(HttpClient http, string root)
 {
-    using var response = await http.PostAsJsonAsync(root + "/api/auth/login", new { username = "owner", password = "secret" });
+    using var response = await http.PostAsJsonAsync(root + "/api/v1/auth/login", new { username = "owner", password = "secret" });
     Check(response.IsSuccessStatusCode, $"login failed: {response.StatusCode}");
 }
 

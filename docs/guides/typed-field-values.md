@@ -1,11 +1,11 @@
 # 类型化字段读写使用说明
 
-对应变更 [1D 类型化字段读写](../../openspec/changes/archive/2026-12-19-p1d-typed-field-values/proposal.md)、需求 R03。路径位于 `/api/projects/{projectId}/items/{itemId}/fields/{fieldId}`。
+对应变更 [1D 类型化字段读写](../../openspec/changes/archive/2026-12-19-p1d-typed-field-values/proposal.md)、需求 R03。路径位于 `/api/v1/projects/{projectId}/items/{itemId}/fields/{fieldId}`。
 
 ## 写入与清除
 
 ```http
-PUT /api/projects/{projectId}/items/{itemId}/fields/{fieldId}
+PUT /api/v1/projects/{projectId}/items/{itemId}/fields/{fieldId}
 If-Match: "3"
 Content-Type: application/json
 
@@ -33,7 +33,7 @@ Content-Type: application/json
 
 ## 读取
 
-`GET /api/projects/{projectId}/items/{itemId}`、工作项列表与查询接口返回 `values` 数组。每项包含 `fieldId`、`choiceId`（单选）与按原类型序列化的 `value`：数字 `0` 仍为数字，布尔 `false` 仍为布尔，日期仍为 `yyyy-MM-dd`，多选为去重后的选项 ID 数组。未设置字段不出现在 `values` 中；清除值为 `false` 的字段会移除该值，使其重新变为未设置。
+`GET /api/v1/projects/{projectId}/items/{itemId}`、工作项列表与查询接口返回 `values` 数组。每项包含 `fieldId`、`choiceId`（单选）与按原类型序列化的 `value`：数字 `0` 仍为数字，布尔 `false` 仍为布尔，日期仍为 `yyyy-MM-dd`，多选为去重后的选项 ID 数组。未设置字段不出现在 `values` 中；清除值为 `false` 的字段会移除该值，使其重新变为未设置。
 
 ## 项目隔离
 

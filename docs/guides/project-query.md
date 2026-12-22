@@ -1,6 +1,6 @@
 # 统一查询使用说明
 
-对应变更 [1E 统一查询](../../openspec/changes/archive/2026-12-19-p1e-project-query/proposal.md)、需求 R04。接口为 `POST /api/projects/{projectId}/items/query`，HTTP 与 MCP 工具 `query_items` 共用同一查询处理器。
+对应变更 [1E 统一查询](../../openspec/changes/archive/2026-12-19-p1e-project-query/proposal.md)、需求 R04。接口为 `POST /api/v1/projects/{projectId}/items/query`，HTTP 与 MCP 工具 `query_items` 共用同一查询处理器。
 
 ## 请求
 

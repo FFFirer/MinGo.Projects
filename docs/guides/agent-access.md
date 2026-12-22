@@ -6,13 +6,13 @@ Agent 在何处运行、如何选择下一步、如何执行或判断交付均�
 
 ## 工具令牌
 
-令牌通过浏览器登录会话管理，入口为 `/api/tokens`。浏览器接口只接受 Cookie 会话；携带 `Authorization: Bearer ...` 访问任何 `/api/**` 都会被拒绝（401 `token_not_allowed`）。`/mcp` 只接受工具令牌，不读取 Cookie，撤销后不会回退到 Cookie 身份。
+令牌通过浏览器登录会话管理，入口为 `/api/v1/tokens`。浏览器接口只接受 Cookie 会话；携带 `Authorization: Bearer ...` 访问任何 `/api/v1/**` 都会被拒绝（401 `token_not_allowed`）。`/mcp` 只接受工具令牌，不读取 Cookie，撤销后不会回退到 Cookie 身份。
 
 | 方法与路径 | 说明 |
 | --- | --- |
-| `GET /api/tokens` | 列出当前账户的个人工具令牌（含已撤销），每项为 `{ id, name, prefix, createdAt, revokedAt }`。无查询参数，无项目或范围字段，也不返回明文或摘要。 |
-| `POST /api/tokens` | 请求体 `{ "name": "可选名称" }`（名称可省略）。返回 `201` 与 `{ id, name, prefix, createdAt, token }`，其中 `token` 明文只在本次响应出现。 |
-| `DELETE /api/tokens/{id}` | 撤销当前账户的令牌；重复撤销保持幂等。返回 `{ id, name, prefix, createdAt, revokedAt }`。 |
+| `GET /api/v1/tokens` | 列出当前账户的个人工具令牌（含已撤销），每项为 `{ id, name, prefix, createdAt, revokedAt }`。无查询参数，无项目或范围字段，也不返回明文或摘要。 |
+| `POST /api/v1/tokens` | 请求体 `{ "name": "可选名称" }`（名称可省略）。返回 `201` 与 `{ id, name, prefix, createdAt, token }`，其中 `token` 明文只在本次响应出现。 |
+| `DELETE /api/v1/tokens/{id}` | 撤销当前账户的令牌；重复撤销保持幂等。返回 `{ id, name, prefix, createdAt, revokedAt }`。 |
 
 任何已登录账户都可签发个人令牌。令牌绑定签发账户，不携带项目或范围限定，其有效权限等同于签发账户自身的当前权限，并在每次调用时按账户当前的成员资格、角色与项目状态重新判定：账户是成员的项目都可读；账户为活跃项目 Owner 或 Editor 时可写；项目归档后仍可读取，但写入会被拒绝。账户属于多个项目时，同一个令牌可到达全部这些项目；仅 Viewer 账户的令牌只能读取。成员被移除或角色降低后，下一次调用立即生效。
 

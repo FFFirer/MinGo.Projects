@@ -5,17 +5,17 @@ if ($LASTEXITCODE) { throw 'Build failed' }
 $db = Join-Path ([System.IO.Path]::GetTempPath()) "projects-$(New-Guid).db"
 $port = Get-Random -Minimum 30000 -Maximum 49000
 $url = "http://127.0.0.1:$port"
-$api = "$url/api/projects"
+$api = "$url/api/v1/projects"
 $processOptions = @{ PassThru = $true }
 if ($IsWindows) { $processOptions.WindowStyle = 'Hidden' }
 $proc = Start-Process dotnet -WorkingDirectory $root -ArgumentList @(
     'bin/Debug/net10.0/Projects.dll', '--environment', 'Development', '--urls', $url,
     '--ConnectionStrings:Projects', ('"Data Source=' + $db + '"'),
-    '--Vite:Server:AutoRun=false', '--Logging:LogLevel:Warning'
+    '--Vite:Server:AutoRun=false', '--Logging:LogLevel:Default', 'Warning'
 ) @processOptions
 try {
     for ($i = 0; $i -lt 80; $i++) {
-        try { $null = Invoke-RestMethod "$url/api/auth/status"; break }
+        try { $null = Invoke-RestMethod "$url/api/v1/auth/status" -TimeoutSec 5; break }
         catch { Start-Sleep -Milliseconds 250 }
     }
     $session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
@@ -24,7 +24,7 @@ try {
         if ($version) { $headers['If-Match'] = '"' + $version + '"' }
         Invoke-RestMethod $uri -Method $method -Headers $headers -Body ($body | ConvertTo-Json) -ContentType 'application/json' -WebSession $session
     }
-    $null = Invoke-ProjectsRequest "$url/api/auth/setup" @{username='owner'; displayName='Owner'; password='secret'}
+    $null = Invoke-ProjectsRequest "$url/api/v1/auth/setup" @{username='owner'; displayName='Owner'; password='secret'}
     $a = Invoke-ProjectsRequest $api @{name='A'; statuses=@('Draft','Published')}
     $b = Invoke-ProjectsRequest $api @{name='B'}
     $items = "$api/$($a.id)/items"

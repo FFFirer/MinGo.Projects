@@ -1,18 +1,18 @@
 # 身份与授权使用说明
 
-对应变更 [3A 身份与授权](../../openspec/changes/archive/2026-12-19-p3a-project-access/proposal.md)、需求 R08。除公开认证接口与健康检查外，所有 `/api/**` 请求都需要登录并具备对应项目的成员角色。
+对应变更 [3A 身份与授权](../../openspec/changes/archive/2026-12-19-p3a-project-access/proposal.md)、需求 R08。除公开认证接口与健康检查外，所有 `/api/v1/**` 请求都需要登录并具备对应项目的成员角色。
 
 ## 初始化、登录与注销
 
 | 方法与路径 | 权限 | 说明 |
 | --- | --- | --- |
-| `GET /api/auth/status` | 公开 | 返回 `{ initialized, user, isAdmin }`；用于前端判断显示初始化页、登录页以及服务端计算的管理能力。 |
-| `POST /api/auth/setup` | 仅未初始化 | `{ username, displayName, password }` 创建首位 Owner，并把当前所有未归属项目绑定为 Owner。只能成功一次，重复调用返回 409 `already_initialized`。 |
-| `POST /api/auth/login` | 公开 | `{ username, password }` 校验 PBKDF2-SHA256 密码并写入 HttpOnly、SameSite=Lax 的 `mingo_session` Cookie。 |
-| `POST /api/auth/logout` | 公开 | 清除会话 Cookie；注销后的受保护请求返回 401 `unauthorized`。 |
-| `GET /api/auth/me` | 已登录 | 返回当前用户 `{ id, username, displayName }`。 |
-| `POST /api/users` | 初始化管理员 | 创建供其他成员登录的账户；用户名大小写不敏感唯一。不会自动授予项目访问权。 |
-| `GET /api/admin/capabilities` | 初始化管理员（IsAdmin） | 返回 `{ isAdmin, groups, account }`；非管理员返回 403 `forbidden` 且不含账户或分组数据。 |
+| `GET /api/v1/auth/status` | 公开 | 返回 `{ initialized, user, isAdmin }`；用于前端判断显示初始化页、登录页以及服务端计算的管理能力。 |
+| `POST /api/v1/auth/setup` | 仅未初始化 | `{ username, displayName, password }` 创建首位 Owner，并把当前所有未归属项目绑定为 Owner。只能成功一次，重复调用返回 409 `already_initialized`。 |
+| `POST /api/v1/auth/login` | 公开 | `{ username, password }` 校验 PBKDF2-SHA256 密码并写入 HttpOnly、SameSite=Lax 的 `mingo_session` Cookie。 |
+| `POST /api/v1/auth/logout` | 公开 | 清除会话 Cookie；注销后的受保护请求返回 401 `unauthorized`。 |
+| `GET /api/v1/auth/me` | 已登录 | 返回当前用户 `{ id, username, displayName }`。 |
+| `POST /api/v1/users` | 初始化管理员 | 创建供其他成员登录的账户；用户名大小写不敏感唯一。不会自动授予项目访问权。 |
+| `GET /api/v1/admin/capabilities` | 初始化管理员（IsAdmin） | 返回 `{ isAdmin, groups, account }`；非管理员返回 403 `forbidden` 且不含账户或分组数据。 |
 
 升级时，AccountAdministration 迁移将 Users 表中 rowid 最小的账户设为初始化管理员。项目 Owner 权限仅适用于本项目。注销失败时请重试，浏览器会话可能仍然有效。
 
@@ -26,11 +26,11 @@
 
 | 方法与路径 | 所需角色 | 说明 |
 | --- | --- | --- |
-| `GET /api/projects` | 已登录 | 只返回当前用户为成员的项目；归档参数 `archived` 与原有行为一致。 |
-| `GET /api/projects/{id}/members` | Viewer+ | 列出成员与角色。 |
-| `POST /api/projects/{id}/members` | Owner | `{ username, role }` 添加已有账户；角色为 `Owner` / `Editor` / `Viewer`。 |
-| `PATCH /api/projects/{id}/members/{userId}` | Owner | `{ role }` 调整角色；降级最后一位 Owner 返回 409 `last_owner`。 |
-| `DELETE /api/projects/{id}/members/{userId}` | Owner | 移除成员；移除最后一位 Owner 返回 409 `last_owner`。 |
+| `GET /api/v1/projects` | 已登录 | 只返回当前用户为成员的项目；归档参数 `archived` 与原有行为一致。 |
+| `GET /api/v1/projects/{id}/members` | Viewer+ | 列出成员与角色。 |
+| `POST /api/v1/projects/{id}/members` | Owner | `{ username, role }` 添加已有账户；角色为 `Owner` / `Editor` / `Viewer`。 |
+| `PATCH /api/v1/projects/{id}/members/{userId}` | Owner | `{ role }` 调整角色；降级最后一位 Owner 返回 409 `last_owner`。 |
+| `DELETE /api/v1/projects/{id}/members/{userId}` | Owner | 移除成员；移除最后一位 Owner 返回 409 `last_owner`。 |
 
 角色矩阵（实际检查位于应用层统一写入事务与读取入口，HTTP 与 MCP 工具共用）：
 
@@ -48,7 +48,7 @@
 ## User 字段（多人负责人）
 
 - 字段类型 `User` 已开放创建、启用和编辑（不再要求成员功能占位）。
-- `PUT /api/projects/{id}/items/{itemId}/fields/{fieldId}` 接受用户 ID 数组，例如 `{ "value": ["user-1", "user-2"] }`；重复 ID 去重，任一用户不是当前项目成员时整次返回 400 `invalid_member`，版本不变。
+- `PUT /api/v1/projects/{id}/items/{itemId}/fields/{fieldId}` 接受用户 ID 数组，例如 `{ "value": ["user-1", "user-2"] }`；重复 ID 去重，任一用户不是当前项目成员时整次返回 400 `invalid_member`，版本不变。
 - 默认值同样进行项目成员校验；`DELETE` 或 `{ "value": [] }` 清除该字段的负责人值。
 - 表格单元格使用项目成员复选框作为 User 编辑器，看板卡片和详情抽屉显示成员名称。
 - 前端登录/初始化页采用无边框居中表单（宽 320–360px），登录页和项目列表标题使用 MinGo Projects；工作区使用固定双层顶部导航，账户头像菜单提供“个人设置”和（仅全局管理员可见的）“系统管理”，不再有常驻项目侧栏。

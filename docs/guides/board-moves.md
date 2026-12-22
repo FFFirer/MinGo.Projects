@@ -11,7 +11,7 @@
 ## 服务端移动命令
 
 ```http
-POST /api/projects/{projectId}/items/{itemId}/move
+POST /api/v1/projects/{projectId}/items/{itemId}/move
 If-Match: "3"
 Content-Type: application/json
 

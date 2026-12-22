@@ -654,7 +654,7 @@ public sealed class IntegrationService(ProjectsDb db, CurrentUser current, Proje
 
     private IntegrationDto MapIntegration(ExternalIntegration integration) =>
         new(integration.ProjectId, integration.Source, integration.Secret,
-            $"/api/webhooks/{integration.ProjectId}/{integration.Source}",
+            $"/api/v1/webhooks/{integration.ProjectId}/{integration.Source}",
             ParseJson(integration.ConfigJson), integration.Enabled, integration.CreatedAt, integration.UpdatedAt);
 
     private WebhookAttemptDto MapAttempt(WebhookDeliveryAttempt attempt) =>

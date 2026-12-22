@@ -1,6 +1,6 @@
 # 字段定义使用说明
 
-对应变更 [1C 字段定义](../../openspec/changes/archive/2026-12-19-p1c-field-definitions/proposal.md)、需求 R03。路径位于 `/api/projects/{projectId}/fields`。
+对应变更 [1C 字段定义](../../openspec/changes/archive/2026-12-19-p1c-field-definitions/proposal.md)、需求 R03。路径位于 `/api/v1/projects/{projectId}/fields`。
 
 ## 接口
 

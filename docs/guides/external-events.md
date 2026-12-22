@@ -21,19 +21,19 @@
 
 | 方法与路径 | 说明 |
 | --- | --- |
-| `GET /api/projects/{projectId}/integrations` | 列出入站来源配置（含密钥、映射、Webhook 路径） |
-| `GET /api/projects/{projectId}/integrations/{source}` | 读取单个来源配置 |
-| `PUT /api/projects/{projectId}/integrations/{source}` | 新建或更新来源；请求 `{ "secret": "...", "enabled": true, "mapping": { ... } }`，`secret` 留空则生成或保留原密钥 |
-| `DELETE /api/projects/{projectId}/integrations/{source}` | 删除来源配置 |
-| `GET /api/projects/{projectId}/webhook-endpoints` | 列出出站投递端点（含密钥） |
-| `POST /api/projects/{projectId}/webhook-endpoints` | 新建端点 `{ "name", "url", "secret?" }`；省略密钥时生成 `whsec_*` |
-| `PATCH /api/projects/{projectId}/webhook-endpoints/{id}` | 修改 `name` / `url` / `secret` / `enabled` |
-| `DELETE /api/projects/{projectId}/webhook-endpoints/{id}` | 删除端点及其投递记录 |
-| `GET /api/projects/{projectId}/webhook-deliveries` | 最近 100 条投递记录及尝试历史 |
-| `POST /api/projects/{projectId}/webhook-deliveries/{id}/retry` | 仅最终 `failed` 的投递可重新排队 |
-| `GET /api/projects/{projectId}/external-events` | 入站事件及结果、来源链 |
-| `GET /api/projects/{projectId}/runs` | 项目外部运行列表 |
-| `GET /api/projects/{projectId}/items/{itemId}/runs` | 单个工作项的外部运行列表 |
+| `GET /api/v1/projects/{projectId}/integrations` | 列出入站来源配置（含密钥、映射、Webhook 路径） |
+| `GET /api/v1/projects/{projectId}/integrations/{source}` | 读取单个来源配置 |
+| `PUT /api/v1/projects/{projectId}/integrations/{source}` | 新建或更新来源；请求 `{ "secret": "...", "enabled": true, "mapping": { ... } }`，`secret` 留空则生成或保留原密钥 |
+| `DELETE /api/v1/projects/{projectId}/integrations/{source}` | 删除来源配置 |
+| `GET /api/v1/projects/{projectId}/webhook-endpoints` | 列出出站投递端点（含密钥） |
+| `POST /api/v1/projects/{projectId}/webhook-endpoints` | 新建端点 `{ "name", "url", "secret?" }`；省略密钥时生成 `whsec_*` |
+| `PATCH /api/v1/projects/{projectId}/webhook-endpoints/{id}` | 修改 `name` / `url` / `secret` / `enabled` |
+| `DELETE /api/v1/projects/{projectId}/webhook-endpoints/{id}` | 删除端点及其投递记录 |
+| `GET /api/v1/projects/{projectId}/webhook-deliveries` | 最近 100 条投递记录及尝试历史 |
+| `POST /api/v1/projects/{projectId}/webhook-deliveries/{id}/retry` | 仅最终 `failed` 的投递可重新排队 |
+| `GET /api/v1/projects/{projectId}/external-events` | 入站事件及结果、来源链 |
+| `GET /api/v1/projects/{projectId}/runs` | 项目外部运行列表 |
+| `GET /api/v1/projects/{projectId}/items/{itemId}/runs` | 单个工作项的外部运行列表 |
 
 ### GitHub 映射格式
 
@@ -58,7 +58,7 @@
 ## 入站 Webhook 契约
 
 ```text
-POST /api/webhooks/{projectId}/{source}
+POST /api/v1/webhooks/{projectId}/{source}
 Content-Type: application/json
 X-Mingo-Timestamp: <Unix 秒>
 X-Mingo-Signature: sha256=<HMAC-SHA256(secret, "{timestamp}.{rawBody}") 十六进制小写>

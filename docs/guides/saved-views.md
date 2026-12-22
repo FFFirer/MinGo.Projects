@@ -4,7 +4,7 @@
 
 ## 接口
 
-路径位于 `/api/projects/{projectId}/views`：
+路径位于 `/api/v1/projects/{projectId}/views`：
 
 | 方法与路径 | 说明 |
 | --- | --- |

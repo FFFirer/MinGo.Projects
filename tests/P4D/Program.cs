@@ -47,27 +47,27 @@ Console.WriteLine($"PASS 4D Extension evaluation isolated sample complete ({pass
 static async Task<string> RunTemplateSample(HttpClient owner, string baseUrl)
 {
     // Source project deliberately contains fields/options/views plus members, history and issued tokens.
-    var project = await Api(owner, baseUrl, "POST", "/api/projects",
+    var project = await Api(owner, baseUrl, "POST", "/api/v1/projects",
         new { name = "Template Source", statuses = new[] { "Todo", "Dev" }, description = "source description" }, 201);
     var projectId = project["id"]!.ToString();
     var statusId = project["fields"]![0]!["id"]!.ToString();
-    var priority = await Api(owner, baseUrl, "POST", $"/api/projects/{projectId}/fields/", new
+    var priority = await Api(owner, baseUrl, "POST", $"/api/v1/projects/{projectId}/fields/", new
     {
         key = "priority", name = "Priority", type = "SingleSelect", choices = new[] { "Low", "High" }
     });
     var priorityId = priority["id"]!.ToString();
     var highChoice = priority["choices"]![1]!["id"]!.ToString();
-    var start = await Api(owner, baseUrl, "POST", $"/api/projects/{projectId}/fields/",
+    var start = await Api(owner, baseUrl, "POST", $"/api/v1/projects/{projectId}/fields/",
         new { key = "start", name = "Start", type = "Date" });
-    var end = await Api(owner, baseUrl, "POST", $"/api/projects/{projectId}/fields/",
+    var end = await Api(owner, baseUrl, "POST", $"/api/v1/projects/{projectId}/fields/",
         new { key = "end", name = "End", type = "Date" });
     var startId = start["id"]!.ToString();
     var endId = end["id"]!.ToString();
-    await Api(owner, baseUrl, "POST", "/api/users",
+    await Api(owner, baseUrl, "POST", "/api/v1/users",
         new { username = "templateeditor", displayName = "Template Editor", password = "secret" }, 201);
-    await Api(owner, baseUrl, "POST", $"/api/projects/{projectId}/members",
+    await Api(owner, baseUrl, "POST", $"/api/v1/projects/{projectId}/members",
         new { username = "templateeditor", role = "Editor" }, 201);
-    var itemA = await Api(owner, baseUrl, "POST", $"/api/projects/{projectId}/items", new
+    var itemA = await Api(owner, baseUrl, "POST", $"/api/v1/projects/{projectId}/items", new
     {
         title = "Template Task Alpha",
         body = "template alpha body",
@@ -79,12 +79,12 @@ static async Task<string> RunTemplateSample(HttpClient owner, string baseUrl)
             [endId] = "2026-12-23"
         }
     }, 201);
-    await Api(owner, baseUrl, "POST", $"/api/projects/{projectId}/items", new { title = "Template Task Beta" }, 201);
-    await Api(owner, baseUrl, "POST", $"/api/projects/{projectId}/items/{itemA["id"]}/comments",
+    await Api(owner, baseUrl, "POST", $"/api/v1/projects/{projectId}/items", new { title = "Template Task Beta" }, 201);
+    await Api(owner, baseUrl, "POST", $"/api/v1/projects/{projectId}/items/{itemA["id"]}/comments",
         new { body = "Template secret comment" }, 201);
-    var issued = await Api(owner, baseUrl, "POST", "/api/tokens", new { name = "template-token" }, 201);
+    var issued = await Api(owner, baseUrl, "POST", "/api/v1/tokens", new { name = "template-token" }, 201);
     var tokenPlain = issued["token"]!.ToString();
-    await Api(owner, baseUrl, "POST", $"/api/projects/{projectId}/views", new
+    await Api(owner, baseUrl, "POST", $"/api/v1/projects/{projectId}/views", new
     {
         name = "Priority Filter View",
         config = new
@@ -100,7 +100,7 @@ static async Task<string> RunTemplateSample(HttpClient owner, string baseUrl)
             cardFields = new[] { statusId, priorityId }
         }
     }, 201);
-    await Api(owner, baseUrl, "POST", $"/api/projects/{projectId}/views", new
+    await Api(owner, baseUrl, "POST", $"/api/v1/projects/{projectId}/views", new
     {
         name = "Timeline Config View",
         config = new
@@ -110,13 +110,13 @@ static async Task<string> RunTemplateSample(HttpClient owner, string baseUrl)
         }
     }, 201);
 
-    var sourceProject = await Api(owner, baseUrl, "GET", $"/api/projects/{projectId}");
-    var sourceViews = await Api(owner, baseUrl, "GET", $"/api/projects/{projectId}/views");
-    var sourceItems = await Api(owner, baseUrl, "GET", $"/api/projects/{projectId}/items");
-    var sourceMembers = await Api(owner, baseUrl, "GET", $"/api/projects/{projectId}/members");
-    var sourceTokens = await Api(owner, baseUrl, "GET", "/api/tokens");
+    var sourceProject = await Api(owner, baseUrl, "GET", $"/api/v1/projects/{projectId}");
+    var sourceViews = await Api(owner, baseUrl, "GET", $"/api/v1/projects/{projectId}/views");
+    var sourceItems = await Api(owner, baseUrl, "GET", $"/api/v1/projects/{projectId}/items");
+    var sourceMembers = await Api(owner, baseUrl, "GET", $"/api/v1/projects/{projectId}/members");
+    var sourceTokens = await Api(owner, baseUrl, "GET", "/api/v1/tokens");
     var sourceComments = await Api(owner, baseUrl, "GET",
-        $"/api/projects/{projectId}/items/{itemA["id"]}/comments");
+        $"/api/v1/projects/{projectId}/items/{itemA["id"]}/comments");
 
     var template = BuildTemplate(sourceProject, sourceViews);
     var templateText = template.ToJsonString();
@@ -181,11 +181,11 @@ static async Task<string> RunTemplateSample(HttpClient owner, string baseUrl)
              })
         Check(!templateText.Contains(forbidden, StringComparison.Ordinal), $"template omits sensitive source data: {forbidden}");
 
-    var afterItems = await Api(owner, baseUrl, "GET", $"/api/projects/{projectId}/items");
-    var afterMembers = await Api(owner, baseUrl, "GET", $"/api/projects/{projectId}/members");
-    var afterTokens = await Api(owner, baseUrl, "GET", "/api/tokens");
+    var afterItems = await Api(owner, baseUrl, "GET", $"/api/v1/projects/{projectId}/items");
+    var afterMembers = await Api(owner, baseUrl, "GET", $"/api/v1/projects/{projectId}/members");
+    var afterTokens = await Api(owner, baseUrl, "GET", "/api/v1/tokens");
     var afterComments = await Api(owner, baseUrl, "GET",
-        $"/api/projects/{projectId}/items/{itemA["id"]}/comments");
+        $"/api/v1/projects/{projectId}/items/{itemA["id"]}/comments");
     Check(afterItems.AsArray().Count == sourceItems.AsArray().Count && afterItems.AsArray().Count == 2 &&
         afterMembers.AsArray().Count == sourceMembers.AsArray().Count && afterMembers.AsArray().Count == 2 &&
         afterTokens.AsArray().Count == sourceTokens.AsArray().Count &&
@@ -431,20 +431,20 @@ static string RunIterationSample()
 
 static async Task<string> RunStatsSample(HttpClient owner, string baseUrl)
 {
-    var project = await Api(owner, baseUrl, "POST", "/api/projects",
+    var project = await Api(owner, baseUrl, "POST", "/api/v1/projects",
         new { name = "Stats Sample", statuses = new[] { "Todo", "Dev" } }, 201);
     var projectId = project["id"]!.ToString();
     var statusId = project["fields"]![0]!["id"]!.ToString();
     var todo = project["fields"]![0]!["choices"]![0]!["id"]!.ToString();
     var dev = project["fields"]![0]!["choices"]![1]!["id"]!.ToString();
-    var priority = await Api(owner, baseUrl, "POST", $"/api/projects/{projectId}/fields/", new
+    var priority = await Api(owner, baseUrl, "POST", $"/api/v1/projects/{projectId}/fields/", new
     {
         key = "priority", name = "Priority", type = "SingleSelect", choices = new[] { "Low", "High" }
     });
     var priorityId = priority["id"]!.ToString();
     var low = priority["choices"]![0]!["id"]!.ToString();
     var high = priority["choices"]![1]!["id"]!.ToString();
-    var area = await Api(owner, baseUrl, "POST", $"/api/projects/{projectId}/fields/", new
+    var area = await Api(owner, baseUrl, "POST", $"/api/v1/projects/{projectId}/fields/", new
     {
         key = "area", name = "Area", type = "SingleSelect", choices = new[] { "Alpha", "Beta", "Gamma" }
     });
@@ -457,7 +457,7 @@ static async Task<string> RunStatsSample(HttpClient owner, string baseUrl)
         var values = new Dictionary<string, object?> { [statusId] = status };
         if (priorityChoice != null) values[priorityId] = priorityChoice;
         if (areaChoice != null) values[areaId] = areaChoice;
-        await Api(owner, baseUrl, "POST", $"/api/projects/{projectId}/items",
+        await Api(owner, baseUrl, "POST", $"/api/v1/projects/{projectId}/items",
             new { title, values }, 201);
     }
     await CreateStatsItem("S1", todo, low, alpha);
@@ -466,7 +466,7 @@ static async Task<string> RunStatsSample(HttpClient owner, string baseUrl)
     await CreateStatsItem("S4", dev, high, beta);
     await CreateStatsItem("S5", todo, high, alpha);
     await CreateStatsItem("S6", todo, null, null);
-    var archivedItem = await Api(owner, baseUrl, "POST", $"/api/projects/{projectId}/items", new
+    var archivedItem = await Api(owner, baseUrl, "POST", $"/api/v1/projects/{projectId}/items", new
     {
         title = "S7 Archived", values = new Dictionary<string, object?>
         {
@@ -474,20 +474,20 @@ static async Task<string> RunStatsSample(HttpClient owner, string baseUrl)
         }
     }, 201);
     await Api(owner, baseUrl, "POST",
-        $"/api/projects/{projectId}/items/{archivedItem["id"]}/archive", new { }, 200,
+        $"/api/v1/projects/{projectId}/items/{archivedItem["id"]}/archive", new { }, 200,
         version: (int)archivedItem["version"]!.GetValue<long>());
 
-    var other = await Api(owner, baseUrl, "POST", "/api/projects",
+    var other = await Api(owner, baseUrl, "POST", "/api/v1/projects",
         new { name = "Other Private", statuses = new[] { "Todo" } }, 201);
     var otherId = other["id"]!.ToString();
-    await Api(owner, baseUrl, "POST", $"/api/projects/{otherId}/items",
+    await Api(owner, baseUrl, "POST", $"/api/v1/projects/{otherId}/items",
         new { title = "Unauthorized Secret Task" }, 201);
 
-    await Api(owner, baseUrl, "POST", "/api/users",
+    await Api(owner, baseUrl, "POST", "/api/v1/users",
         new { username = "statsviewer", displayName = "Stats Viewer", password = "secret" }, 201);
-    await Api(owner, baseUrl, "POST", "/api/users",
+    await Api(owner, baseUrl, "POST", "/api/v1/users",
         new { username = "statsoutsider", displayName = "Stats Outsider", password = "secret" }, 201);
-    await Api(owner, baseUrl, "POST", $"/api/projects/{projectId}/members",
+    await Api(owner, baseUrl, "POST", $"/api/v1/projects/{projectId}/members",
         new { username = "statsviewer", role = "Viewer" }, 201);
     using var viewer = Client(baseUrl);
     await Login(viewer, baseUrl, "statsviewer", "secret");
@@ -495,7 +495,7 @@ static async Task<string> RunStatsSample(HttpClient owner, string baseUrl)
     await Login(outsider, baseUrl, "statsoutsider", "secret");
 
     async Task<JsonNode> Query(HttpClient http, string pid, object query, int expected = 200) =>
-        await Api(http, baseUrl, "POST", $"/api/projects/{pid}/items/query", query, expected);
+        await Api(http, baseUrl, "POST", $"/api/v1/projects/{pid}/items/query", query, expected);
 
     var listAll = await Query(viewer, projectId, new { limit = 100 });
     var listPage = listAll["groups"]!.AsArray().Single()!;
@@ -560,7 +560,7 @@ static async Task<string> RunStatsSample(HttpClient owner, string baseUrl)
         "unauthorized project data is not counted or exposed in lists or grouped stats");
     var outsiderDenied = await Query(outsider, projectId, new { limit = 100 }, 404);
     Check(outsiderDenied["code"]!.ToString() == "project_not_found", "non-member cannot see grouped or list data");
-    var viewerProjects = await Api(viewer, baseUrl, "GET", "/api/projects");
+    var viewerProjects = await Api(viewer, baseUrl, "GET", "/api/v1/projects");
     Check(viewerProjects.AsArray().Count == 1 && viewerProjects[0]!["id"]!.ToString() == projectId,
         "viewer project list only includes authorized project");
 
@@ -623,7 +623,7 @@ static HttpClient Client(string root) =>
 
 static async Task Setup(HttpClient http, string root)
 {
-    using var response = await http.PostAsJsonAsync(root + "/api/auth/setup",
+    using var response = await http.PostAsJsonAsync(root + "/api/v1/auth/setup",
         new { username = "owner", displayName = "Owner", password = "secret" });
     var text = await response.Content.ReadAsStringAsync();
     Check(response.StatusCode == HttpStatusCode.Created, $"setup failed: {response.StatusCode} {text}");
@@ -631,7 +631,7 @@ static async Task Setup(HttpClient http, string root)
 
 static async Task Login(HttpClient http, string root, string username, string password)
 {
-    using var response = await http.PostAsJsonAsync(root + "/api/auth/login", new { username, password });
+    using var response = await http.PostAsJsonAsync(root + "/api/v1/auth/login", new { username, password });
     Check(response.IsSuccessStatusCode, $"login failed: {response.StatusCode} {await response.Content.ReadAsStringAsync()}");
 }
 

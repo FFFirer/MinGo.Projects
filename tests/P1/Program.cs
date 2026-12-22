@@ -50,7 +50,7 @@ try
     await app.StartAsync();
     var rootUrl = app.Urls.Single();
     using var handler = new HttpClientHandler { CookieContainer = new CookieContainer() };
-    using var http = new HttpClient(handler) { BaseAddress = new Uri(rootUrl + "/api/projects/") };
+    using var http = new HttpClient(handler) { BaseAddress = new Uri(rootUrl + "/api/v1/projects/") };
     var owner = await Setup(http, rootUrl);
     var ownerId = Guid.Parse(owner["id"]!.ToString());
     async Task<JsonNode> Api(string method, string path, object? body = null, int status = 200, int? version = null)
@@ -379,7 +379,7 @@ finally
 
 static async Task<JsonNode> Setup(HttpClient http, string rootUrl)
 {
-    using var response = await http.PostAsJsonAsync(rootUrl + "/api/auth/setup",
+    using var response = await http.PostAsJsonAsync(rootUrl + "/api/v1/auth/setup",
         new { username = "owner", displayName = "Owner", password = "secret" });
     var text = await response.Content.ReadAsStringAsync();
     Check(response.StatusCode == HttpStatusCode.Created, $"setup failed: {response.StatusCode} {text}");

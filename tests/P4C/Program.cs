@@ -23,33 +23,33 @@ try
     await Setup(Client(baseUrl), baseUrl);
     using var owner = Client(baseUrl);
     await Login(owner, baseUrl, "owner", "secret");
-    await Api(owner, baseUrl, "POST", "/api/users",
+    await Api(owner, baseUrl, "POST", "/api/v1/users",
         new { username = "viewer", displayName = "Viewer", password = "secret" }, 201);
-    await Api(owner, baseUrl, "POST", "/api/users",
+    await Api(owner, baseUrl, "POST", "/api/v1/users",
         new { username = "editor", displayName = "Editor", password = "secret" }, 201);
 
-    var project = await Api(owner, baseUrl, "POST", "/api/projects",
+    var project = await Api(owner, baseUrl, "POST", "/api/v1/projects",
         new { name = "Roadmap", statuses = new[] { "Todo", "Done" } }, 201);
     var projectId = Guid.Parse(project["id"]!.ToString());
     var statusId = Guid.Parse(project["fields"]![0]!["id"]!.ToString());
     var todoChoice = Guid.Parse(project["fields"]![0]!["choices"]![0]!["id"]!.ToString());
     var doneChoice = Guid.Parse(project["fields"]![0]!["choices"]![1]!["id"]!.ToString());
-    var start = await Api(owner, baseUrl, "POST", $"/api/projects/{projectId}/fields/",
+    var start = await Api(owner, baseUrl, "POST", $"/api/v1/projects/{projectId}/fields/",
         new { key = "start", name = "Start", type = "Date" });
-    var end = await Api(owner, baseUrl, "POST", $"/api/projects/{projectId}/fields/",
+    var end = await Api(owner, baseUrl, "POST", $"/api/v1/projects/{projectId}/fields/",
         new { key = "end", name = "End", type = "Date" });
-    var backupDate = await Api(owner, baseUrl, "POST", $"/api/projects/{projectId}/fields/",
+    var backupDate = await Api(owner, baseUrl, "POST", $"/api/v1/projects/{projectId}/fields/",
         new { key = "review", name = "Review", type = "Date" });
-    var label = await Api(owner, baseUrl, "POST", $"/api/projects/{projectId}/fields/",
+    var label = await Api(owner, baseUrl, "POST", $"/api/v1/projects/{projectId}/fields/",
         new { key = "label", name = "Label", type = "Text" });
     var startId = Guid.Parse(start["id"]!.ToString());
     var endId = Guid.Parse(end["id"]!.ToString());
     var backupDateId = Guid.Parse(backupDate["id"]!.ToString());
     var labelId = Guid.Parse(label["id"]!.ToString());
 
-    await Api(owner, baseUrl, "POST", $"/api/projects/{projectId}/members",
+    await Api(owner, baseUrl, "POST", $"/api/v1/projects/{projectId}/members",
         new { username = "editor", role = "Editor" }, 201);
-    await Api(owner, baseUrl, "POST", $"/api/projects/{projectId}/members",
+    await Api(owner, baseUrl, "POST", $"/api/v1/projects/{projectId}/members",
         new { username = "viewer", role = "Viewer" }, 201);
     using var editor = Client(baseUrl);
     await Login(editor, baseUrl, "editor", "secret");
@@ -66,7 +66,7 @@ try
         };
         if (itemStart != null) values[startId.ToString()] = itemStart;
         if (itemEnd != null) values[endId.ToString()] = itemEnd;
-        return await Api(owner, baseUrl, "POST", $"/api/projects/{projectId}/items",
+        return await Api(owner, baseUrl, "POST", $"/api/v1/projects/{projectId}/items",
             new { title, values }, 201);
     }
 
@@ -96,7 +96,7 @@ try
         ["columns"] = new object[] { new { fieldId = statusId, width = 180, visible = true } },
         ["cardFields"] = Array.Empty<Guid>()
     };
-    var timeline = await Api(owner, baseUrl, "POST", $"/api/projects/{projectId}/views",
+    var timeline = await Api(owner, baseUrl, "POST", $"/api/v1/projects/{projectId}/views",
         new { name = "日期路线图", config = timelineConfig }, 201);
     var timelineId = Guid.Parse(timeline["id"]!.ToString());
     Check(timeline["config"]!["layout"]!.ToString() == "timeline" &&
@@ -106,17 +106,17 @@ try
         timeline["config"]!["filter"]!["value"]!.ToString() == "keep",
         "timeline view config saved with date mapping and filter");
     Check(timeline["issues"]!.AsArray().Count == 0, "valid timeline view has no issues");
-    var refreshed = await Api(owner, baseUrl, "GET", $"/api/projects/{projectId}/views/{timelineId}");
+    var refreshed = await Api(owner, baseUrl, "GET", $"/api/v1/projects/{projectId}/views/{timelineId}");
     Check(refreshed["config"]!["startFieldId"]!.ToString() == startId.ToString() &&
         refreshed["config"]!["endFieldId"]!.ToString() == endId.ToString() &&
         refreshed["config"]!["filter"]!["value"]!.ToString() == "keep",
         "reloading timeline view preserves mapping and conditions");
-    var allViews = await Api(owner, baseUrl, "GET", $"/api/projects/{projectId}/views");
+    var allViews = await Api(owner, baseUrl, "GET", $"/api/v1/projects/{projectId}/views");
     Check(allViews.AsArray().Count == 3 &&
         allViews.AsArray().Any(v => v!["id"]!.ToString() == timelineId.ToString() &&
             v["config"]!["startFieldId"]!.ToString() == startId.ToString()),
         "view list retains timeline configuration");
-    var queryResult = await Api(owner, baseUrl, "POST", $"/api/projects/{projectId}/items/query", new
+    var queryResult = await Api(owner, baseUrl, "POST", $"/api/v1/projects/{projectId}/items/query", new
     {
         search = "",
         archived = false,
@@ -135,7 +135,7 @@ try
     Check(rows.Select(r => r!["id"]!.ToString()).Distinct().Count() == rows.Count, "unified projection has no duplicate rows");
 
     // 1.2 invalid/reversed map configurations are rejected or reported as repairable, never silently applied.
-    var missingMap = await Raw(owner, baseUrl + $"/api/projects/{projectId}/views", HttpMethod.Post,
+    var missingMap = await Raw(owner, baseUrl + $"/api/v1/projects/{projectId}/views", HttpMethod.Post,
         JsonSerializer.Serialize(new
         {
             name = "No mapping",
@@ -143,7 +143,7 @@ try
         }), []);
     Check(missingMap.Status == 400 && missingMap.Text.Contains("invalid_date_mapping") &&
         missingMap.Text.Contains("startFieldId"), "timeline requires start date mapping");
-    var nonDate = await Raw(owner, baseUrl + $"/api/projects/{projectId}/views", HttpMethod.Post,
+    var nonDate = await Raw(owner, baseUrl + $"/api/v1/projects/{projectId}/views", HttpMethod.Post,
         JsonSerializer.Serialize(new
         {
             name = "Wrong type",
@@ -155,7 +155,7 @@ try
         }), []);
     Check(nonDate.Status == 400 && nonDate.Text.Contains("invalid_date_field") &&
         nonDate.Text.Contains("startFieldId"), "timeline rejects non-Date field mapping");
-    var wrongEnd = await Raw(owner, baseUrl + $"/api/projects/{projectId}/views", HttpMethod.Post,
+    var wrongEnd = await Raw(owner, baseUrl + $"/api/v1/projects/{projectId}/views", HttpMethod.Post,
         JsonSerializer.Serialize(new
         {
             name = "Wrong end",
@@ -166,66 +166,66 @@ try
             }
         }), []);
     Check(wrongEnd.Status == 400 && wrongEnd.Text.Contains("endFieldId"), "timeline validates end field type");
-    var copy = await Api(owner, baseUrl, "POST", $"/api/projects/{projectId}/views/{timelineId}/copy", new { }, 201);
+    var copy = await Api(owner, baseUrl, "POST", $"/api/v1/projects/{projectId}/views/{timelineId}/copy", new { }, 201);
     Check(copy["config"]!["startFieldId"]!.ToString() == startId.ToString() &&
         copy["config"]!["endFieldId"]!.ToString() == endId.ToString() &&
         copy["config"]!["filter"]!["value"]!.ToString() == "keep", "copy keeps timeline mapping and filter");
-    await Api(owner, baseUrl, "DELETE", $"/api/projects/{projectId}/views/{copy["id"]}", status: 204);
+    await Api(owner, baseUrl, "DELETE", $"/api/v1/projects/{projectId}/views/{copy["id"]}", status: 204);
 
-    await Api(owner, baseUrl, "PATCH", $"/api/projects/{projectId}/fields/{endId}", new { disabled = true });
-    var broken = await Api(owner, baseUrl, "GET", $"/api/projects/{projectId}/views/{timelineId}");
+    await Api(owner, baseUrl, "PATCH", $"/api/v1/projects/{projectId}/fields/{endId}", new { disabled = true });
+    var broken = await Api(owner, baseUrl, "GET", $"/api/v1/projects/{projectId}/views/{timelineId}");
     Check(broken["issues"]!.AsArray().Any(i => i!["path"]!.ToString() == "endFieldId" &&
         i["code"]!.ToString() == "field_disabled" && i["fieldType"]!.ToString() == "Date"),
         "disabled timeline date field reported as repair issue");
     var repairedConfig = JsonNode.Parse(refreshed["config"]!.ToJsonString())!.AsObject();
     repairedConfig["endFieldId"] = backupDateId.ToString();
-    var repaired = await Api(owner, baseUrl, "PATCH", $"/api/projects/{projectId}/views/{timelineId}",
+    var repaired = await Api(owner, baseUrl, "PATCH", $"/api/v1/projects/{projectId}/views/{timelineId}",
         new { config = repairedConfig });
     Check(repaired["issues"]!.AsArray().Count == 0 &&
         repaired["config"]!["endFieldId"]!.ToString() == backupDateId.ToString(),
         "repairing timeline date mapping clears issues");
     var restoreMapping = JsonNode.Parse(refreshed["config"]!.ToJsonString())!.AsObject();
-    await Api(owner, baseUrl, "PATCH", $"/api/projects/{projectId}/fields/{endId}", new { disabled = false });
-    await Api(owner, baseUrl, "PATCH", $"/api/projects/{projectId}/views/{timelineId}",
+    await Api(owner, baseUrl, "PATCH", $"/api/v1/projects/{projectId}/fields/{endId}", new { disabled = false });
+    await Api(owner, baseUrl, "PATCH", $"/api/v1/projects/{projectId}/views/{timelineId}",
         new { config = restoreMapping });
     passed.Add("PASS 1.1/2.1 timeline date mapping and filters persist across reload and project unified query rows");
 
     // 1.3 versioned date update reused for timeline editing; table query sees the same item.
-    var beforeUpdate = await Api(owner, baseUrl, "GET", $"/api/projects/{projectId}/items/{missingEnd["id"]}");
+    var beforeUpdate = await Api(owner, baseUrl, "GET", $"/api/v1/projects/{projectId}/items/{missingEnd["id"]}");
     var beforeVersion = beforeUpdate["version"]!.GetValue<long>();
-    var beforeCount = (await Api(owner, baseUrl, "GET", $"/api/projects/{projectId}/items")).AsArray().Count;
+    var beforeCount = (await Api(owner, baseUrl, "GET", $"/api/v1/projects/{projectId}/items")).AsArray().Count;
     var updated = await Api(editor, baseUrl, "PUT",
-        $"/api/projects/{projectId}/items/{missingEnd["id"]}/fields/{endId}",
+        $"/api/v1/projects/{projectId}/items/{missingEnd["id"]}/fields/{endId}",
         new { value = "2026-12-28" }, version: (int)beforeVersion);
     Check(updated["version"]!.GetValue<long>() == beforeVersion + 1 &&
         updated["values"]!.AsArray().Any(v => v!["fieldId"]!.ToString() == endId.ToString() &&
             v["value"]!.ToString() == "2026-12-28"), "timeline date update uses versioned field update");
-    var afterUpdate = await Api(owner, baseUrl, "GET", $"/api/projects/{projectId}/items/{missingEnd["id"]}");
+    var afterUpdate = await Api(owner, baseUrl, "GET", $"/api/v1/projects/{projectId}/items/{missingEnd["id"]}");
     Check(afterUpdate["version"]!.GetValue<long>() == beforeVersion + 1 &&
         afterUpdate["values"]!.AsArray().Any(v => v!["fieldId"]!.ToString() == endId.ToString() &&
             v["value"]!.ToString() == "2026-12-28"), "table reads the new end date for the same item");
-    var stale = await Raw(editor, baseUrl + $"/api/projects/{projectId}/items/{missingEnd["id"]}/fields/{endId}",
+    var stale = await Raw(editor, baseUrl + $"/api/v1/projects/{projectId}/items/{missingEnd["id"]}/fields/{endId}",
         HttpMethod.Put, JsonSerializer.Serialize(new { value = "2026-12-29" }),
         [("If-Match", $"\"{beforeVersion}\"")]);
     Check(stale.Status == 412 && stale.Text.Contains("version_conflict") && stale.Text.Contains("2026-12-28"),
         "stale timeline date update returns 412 with current snapshot");
-    var unchanged = await Api(owner, baseUrl, "GET", $"/api/projects/{projectId}/items/{missingEnd["id"]}");
+    var unchanged = await Api(owner, baseUrl, "GET", $"/api/v1/projects/{projectId}/items/{missingEnd["id"]}");
     Check(unchanged["values"]!.AsArray().Any(v => v!["fieldId"]!.ToString() == endId.ToString() &&
         v["value"]!.ToString() == "2026-12-28"), "stale update leaves date unchanged");
-    var invalidDate = await Raw(editor, baseUrl + $"/api/projects/{projectId}/items/{missingEnd["id"]}/fields/{startId}",
+    var invalidDate = await Raw(editor, baseUrl + $"/api/v1/projects/{projectId}/items/{missingEnd["id"]}/fields/{startId}",
         HttpMethod.Put, JsonSerializer.Serialize(new { value = "2026-13-40" }),
         [("If-Match", $"\"{beforeVersion + 1}\"")]);
     Check(invalidDate.Status == 400 && invalidDate.Text.Contains("invalid_value"), "invalid calendar date rejected");
-    var viewerDenied = await Raw(viewer, baseUrl + $"/api/projects/{projectId}/items/{missingEnd["id"]}/fields/{startId}",
+    var viewerDenied = await Raw(viewer, baseUrl + $"/api/v1/projects/{projectId}/items/{missingEnd["id"]}/fields/{startId}",
         HttpMethod.Put, JsonSerializer.Serialize(new { value = "2026-12-21" }),
         [("If-Match", $"\"{beforeVersion + 1}\"")]);
     Check(viewerDenied.Status == 403, "Viewer cannot update dates in timeline");
-    var missingTag = await Raw(editor, baseUrl + $"/api/projects/{projectId}/items/{missingEnd["id"]}/fields/{startId}",
+    var missingTag = await Raw(editor, baseUrl + $"/api/v1/projects/{projectId}/items/{missingEnd["id"]}/fields/{startId}",
         HttpMethod.Put, JsonSerializer.Serialize(new { value = "2026-12-21" }), []);
     Check(missingTag.Status == 428 && missingTag.Text.Contains("version_required"), "date update requires If-Match version");
-    var afterAll = await Api(owner, baseUrl, "GET", $"/api/projects/{projectId}/items");
+    var afterAll = await Api(owner, baseUrl, "GET", $"/api/v1/projects/{projectId}/items");
     Check(afterAll.AsArray().Count == beforeCount, "date edits do not create or delete work items");
-    var queryAfter = await Api(owner, baseUrl, "POST", $"/api/projects/{projectId}/items/query", new
+    var queryAfter = await Api(owner, baseUrl, "POST", $"/api/v1/projects/{projectId}/items/query", new
     {
         search = "",
         archived = false,
@@ -296,7 +296,7 @@ static HttpClient Client(string root) =>
 
 static async Task Setup(HttpClient http, string root)
 {
-    using var response = await http.PostAsJsonAsync(root + "/api/auth/setup",
+    using var response = await http.PostAsJsonAsync(root + "/api/v1/auth/setup",
         new { username = "owner", displayName = "Owner", password = "secret" });
     var text = await response.Content.ReadAsStringAsync();
     Check(response.StatusCode == HttpStatusCode.Created, $"setup failed: {response.StatusCode} {text}");
@@ -304,7 +304,7 @@ static async Task Setup(HttpClient http, string root)
 
 static async Task Login(HttpClient http, string root, string username, string password)
 {
-    using var response = await http.PostAsJsonAsync(root + "/api/auth/login", new { username, password });
+    using var response = await http.PostAsJsonAsync(root + "/api/v1/auth/login", new { username, password });
     Check(response.IsSuccessStatusCode, $"login failed: {response.StatusCode} {await response.Content.ReadAsStringAsync()}");
 }
 

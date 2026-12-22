@@ -79,9 +79,9 @@ try
     using var ownerHttp = Client(baseUrl);
     await Login(ownerHttp, baseUrl, "owner", "secret");
 
-    var dev = await Api(ownerHttp, baseUrl, "POST", "/api/projects",
+    var dev = await Api(ownerHttp, baseUrl, "POST", "/api/v1/projects",
         new { name = "Dev", statuses = new[] { "待处理", "开发", "评审", "发布" } }, 201);
-    var content = await Api(ownerHttp, baseUrl, "POST", "/api/projects",
+    var content = await Api(ownerHttp, baseUrl, "POST", "/api/v1/projects",
         new { name = "Content", statuses = new[] { "选题", "撰写", "校对", "上线" } }, 201);
     var devId = Guid.Parse(dev["id"]!.ToString());
     var contentId = Guid.Parse(content["id"]!.ToString());
@@ -90,37 +90,37 @@ try
     var contentStatusFieldId = Guid.Parse(content["fields"]![0]!["id"]!.ToString());
     var contentStatusChoices = content["fields"]![0]!["choices"]!.AsArray().Select(c => c!["id"]!.ToString()).ToArray();
 
-    var priority = await Api(ownerHttp, baseUrl, "POST", $"/api/projects/{devId}/fields/",
+    var priority = await Api(ownerHttp, baseUrl, "POST", $"/api/v1/projects/{devId}/fields/",
         new { key = "priority", name = "优先级", type = "SingleSelect", choices = new[] { "低", "紧急" } });
     var priorityFieldId = Guid.Parse(priority["id"]!.ToString());
     var priorityLow = priority["choices"]![0]!["id"]!.ToString();
     var priorityUrgent = priority["choices"]![1]!["id"]!.ToString();
-    var owners = await Api(ownerHttp, baseUrl, "POST", $"/api/projects/{devId}/fields/",
+    var owners = await Api(ownerHttp, baseUrl, "POST", $"/api/v1/projects/{devId}/fields/",
         new { key = "owners", name = "负责人", type = "User" });
     var ownersFieldId = Guid.Parse(owners["id"]!.ToString());
-    var notes = await Api(ownerHttp, baseUrl, "POST", $"/api/projects/{devId}/fields/",
+    var notes = await Api(ownerHttp, baseUrl, "POST", $"/api/v1/projects/{devId}/fields/",
         new { key = "notes", name = "备注", type = "Text" });
     var notesFieldId = Guid.Parse(notes["id"]!.ToString());
-    var tag = await Api(ownerHttp, baseUrl, "POST", $"/api/projects/{devId}/fields/",
+    var tag = await Api(ownerHttp, baseUrl, "POST", $"/api/v1/projects/{devId}/fields/",
         new { key = "tag", name = "标签", type = "SingleSelect", choices = new[] { "x", "y" } });
     var tagFieldId = Guid.Parse(tag["id"]!.ToString());
     var tagX = tag["choices"]![0]!["id"]!.ToString();
     var tagY = tag["choices"]![1]!["id"]!.ToString();
 
-    var ownerUser = await Api(ownerHttp, baseUrl, "GET", "/api/auth/me");
+    var ownerUser = await Api(ownerHttp, baseUrl, "GET", "/api/v1/auth/me");
     var ownerId = Guid.Parse(ownerUser["id"]!.ToString());
-    var editorUser = await Api(ownerHttp, baseUrl, "POST", "/api/users",
+    var editorUser = await Api(ownerHttp, baseUrl, "POST", "/api/v1/users",
         new { username = "editor", displayName = "Editor", password = "secret" }, 201);
-    var viewerUser = await Api(ownerHttp, baseUrl, "POST", "/api/users",
+    var viewerUser = await Api(ownerHttp, baseUrl, "POST", "/api/v1/users",
         new { username = "viewer", displayName = "Viewer", password = "secret" }, 201);
-    await Api(ownerHttp, baseUrl, "POST", "/api/users",
+    await Api(ownerHttp, baseUrl, "POST", "/api/v1/users",
         new { username = "outsider", displayName = "Outsider", password = "secret" }, 201);
     var editorId = Guid.Parse(editorUser["id"]!.ToString());
     var viewerId = Guid.Parse(viewerUser["id"]!.ToString());
     foreach (var projectId in new[] { devId, contentId })
-        await Api(ownerHttp, baseUrl, "POST", $"/api/projects/{projectId}/members",
+        await Api(ownerHttp, baseUrl, "POST", $"/api/v1/projects/{projectId}/members",
             new { username = "editor", role = "Editor" }, 201);
-    await Api(ownerHttp, baseUrl, "POST", $"/api/projects/{devId}/members",
+    await Api(ownerHttp, baseUrl, "POST", $"/api/v1/projects/{devId}/members",
         new { username = "viewer", role = "Viewer" }, 201);
 
     using var editorHttp = Client(baseUrl);
@@ -132,7 +132,7 @@ try
     using var mcp = new HttpClient();
 
     // Token management: a token binds to the issuing account, with no project or read/write scope.
-    var editorToken = await Api(editorHttp, baseUrl, "POST", "/api/tokens", new { }, 201);
+    var editorToken = await Api(editorHttp, baseUrl, "POST", "/api/v1/tokens", new { }, 201);
     var editorTokenId = Guid.Parse(editorToken["id"]!.ToString());
     var editorSecret = editorToken["token"]!.ToString();
     Check(editorSecret.StartsWith("mgt_", StringComparison.Ordinal) &&
@@ -140,17 +140,17 @@ try
         editorToken["scope"] == null && editorToken["projectId"] == null && editorToken["projectName"] == null &&
         editorToken["prefix"]!.ToString()!.StartsWith("mgt_", StringComparison.Ordinal),
         "account token issued without project or scope and with plaintext once");
-    var editorAltToken = await Api(editorHttp, baseUrl, "POST", "/api/tokens",
+    var editorAltToken = await Api(editorHttp, baseUrl, "POST", "/api/v1/tokens",
         new { name = "p4 editor alt" }, 201);
     var editorAltTokenId = Guid.Parse(editorAltToken["id"]!.ToString());
     var editorAltSecret = editorAltToken["token"]!.ToString();
     Check(editorAltToken["name"]!.ToString() == "p4 editor alt" && editorAltSecret != editorSecret,
         "named token keeps its name and stays distinct");
-    var viewerToken = await Api(viewerHttp, baseUrl, "POST", "/api/tokens",
+    var viewerToken = await Api(viewerHttp, baseUrl, "POST", "/api/v1/tokens",
         new { name = "p4 viewer token" }, 201);
     var viewerTokenId = Guid.Parse(viewerToken["id"]!.ToString());
     var viewerSecret = viewerToken["token"]!.ToString();
-    var outsiderToken = await Api(outsiderHttp, baseUrl, "POST", "/api/tokens",
+    var outsiderToken = await Api(outsiderHttp, baseUrl, "POST", "/api/v1/tokens",
         new { name = "p4 outsider token" }, 201);
     var outsiderSecret = outsiderToken["token"]!.ToString();
     Check(viewerToken["id"] != null && outsiderToken["id"] != null,
@@ -161,7 +161,7 @@ try
     var outsiderList = RequireOk(await CallTool(mcp, baseUrl, outsiderSecret, "list_projects",
         new Dictionary<string, object?>(), "p4-mcp-client"), "outsider list");
     Check(outsiderList["projects"]!.AsArray().Count == 0, "token of an account without membership reaches no project");
-    var listedTokens = await Api(editorHttp, baseUrl, "GET", "/api/tokens");
+    var listedTokens = await Api(editorHttp, baseUrl, "GET", "/api/v1/tokens");
     Check(listedTokens.AsArray().Count == 2 && listedTokens.AsArray().All(t => t!["token"] == null) &&
         listedTokens.AsArray().All(t => t!["scope"] == null && t!["projectId"] == null) &&
         !listedTokens.ToJsonString().Contains(editorSecret) && !listedTokens.ToJsonString().Contains(editorAltSecret),
@@ -177,13 +177,13 @@ try
             editorSecret, editorAltSecret).SingleAsync();
         Check(rawMatches == 0, "plaintext not stored in token table");
     }
-    var anonymousRaw = await Raw(Client(baseUrl), baseUrl + "/api/tokens", HttpMethod.Get, null, []);
+    var anonymousRaw = await Raw(Client(baseUrl), baseUrl + "/api/v1/tokens", HttpMethod.Get, null, []);
     Check(anonymousRaw.Status == 401, "token management requires browser session");
-    var tokenOnApi = await Raw(editorHttp, baseUrl + $"/api/projects/{devId}/members", HttpMethod.Get, null,
+    var tokenOnApi = await Raw(editorHttp, baseUrl + $"/api/v1/projects/{devId}/members", HttpMethod.Get, null,
         [("Authorization", "Bearer " + editorSecret)]);
     Check(tokenOnApi.Status == 401 && tokenOnApi.Text.Contains("token_not_allowed"),
         "tool token rejected by browser API even with valid cookie");
-    var tokenOnApiAnon = await Raw(Client(baseUrl), baseUrl + $"/api/projects/{devId}/items", HttpMethod.Post,
+    var tokenOnApiAnon = await Raw(Client(baseUrl), baseUrl + $"/api/v1/projects/{devId}/items", HttpMethod.Post,
         new { title = "forbidden" }, [("Authorization", "Bearer " + editorSecret)]);
     Check(tokenOnApiAnon.Status == 401 && tokenOnApiAnon.Text.Contains("token_not_allowed"),
         "token cannot call browser endpoints without cookie");
@@ -284,7 +284,7 @@ try
         "token list follows the account membership");
     var discoveredRead = RequireOk(await CallTool(mcp, baseUrl, viewerSecret, "discover_fields",
         new Dictionary<string, object?> { ["projectId"] = devId }, "p4-mcp-client"), "read discover_fields");
-    var browserDev = await Api(ownerHttp, baseUrl, "GET", $"/api/projects/{devId}");
+    var browserDev = await Api(ownerHttp, baseUrl, "GET", $"/api/v1/projects/{devId}");
     Check(JsonNode.DeepEquals(discoveredRead["fields"], browserDev["fields"]), "discover_fields matches browser fields");
     Check(discoveredRead["operations"]!.AsArray().Select(x => x!.ToString()).OrderBy(x => x)
         .SequenceEqual(new[] { "get_item", "list_activities", "list_comments", "list_members", "query_items" }),
@@ -311,25 +311,25 @@ try
         "token without membership cannot reach any project");
     var readMembers = RequireOk(await CallTool(mcp, baseUrl, viewerSecret, "list_members",
         new Dictionary<string, object?> { ["projectId"] = devId }, "p4-mcp-client"), "list_members");
-    var browserMembers = await Api(ownerHttp, baseUrl, "GET", $"/api/projects/{devId}/members");
+    var browserMembers = await Api(ownerHttp, baseUrl, "GET", $"/api/v1/projects/{devId}/members");
     Check(readMembers["currentUserId"]!.ToString() == viewerId.ToString() &&
         JsonNode.DeepEquals(readMembers["members"], browserMembers), "list_members returns current user and browser parity");
     var readOnlyWrite = await CallTool(mcp, baseUrl, viewerSecret, "create_item",
         new Dictionary<string, object?> { ["projectId"] = devId, ["title"] = "read-only denied" }, "p4-mcp-client");
     Check(readOnlyWrite["error"]!["code"]!.ToString() == "forbidden", "Viewer account token write denied");
-    var contentBefore = await Api(ownerHttp, baseUrl, "GET", $"/api/projects/{devId}/items");
+    var contentBefore = await Api(ownerHttp, baseUrl, "GET", $"/api/v1/projects/{devId}/items");
     Check(contentBefore.AsArray().All(i => i!["title"]!.ToString() != "read-only denied"), "read-only write left no item");
     passed.Add("PASS 1.2 discovery/execution mirror the account: all member projects visible, role decides read/write, non-member equal to missing");
 
     // Seed dev item via browser API for MCP workflow.
-    var seeded = await Api(ownerHttp, baseUrl, "POST", $"/api/projects/{devId}/items",
+    var seeded = await Api(ownerHttp, baseUrl, "POST", $"/api/v1/projects/{devId}/items",
         new { title = "Existing Task", body = "Existing body" }, 201);
     var seededId = Guid.Parse(seeded["id"]!.ToString());
-    await Api(ownerHttp, baseUrl, "PUT", $"/api/projects/{devId}/items/{seededId}/fields/{ownersFieldId}",
+    await Api(ownerHttp, baseUrl, "PUT", $"/api/v1/projects/{devId}/items/{seededId}/fields/{ownersFieldId}",
         new { value = new[] { ownerId } }, 200, 1);
-    await Api(ownerHttp, baseUrl, "PUT", $"/api/projects/{devId}/items/{seededId}/fields/{priorityFieldId}",
+    await Api(ownerHttp, baseUrl, "PUT", $"/api/v1/projects/{devId}/items/{seededId}/fields/{priorityFieldId}",
         new { value = priorityLow }, 200, 2);
-    await Api(ownerHttp, baseUrl, "PUT", $"/api/projects/{devId}/items/{seededId}/fields/{notesFieldId}",
+    await Api(ownerHttp, baseUrl, "PUT", $"/api/v1/projects/{devId}/items/{seededId}/fields/{notesFieldId}",
         new { value = "original note" }, 200, 3);
 
     var discoveredWrite = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "discover_fields",
@@ -346,7 +346,7 @@ try
             ["projectId"] = devId,
             ["query"] = new Dictionary<string, object?> { ["search"] = "Existing", ["limit"] = 10 }
         }, "p4-mcp-client"), "query_items");
-    var browserQuery = await Api(ownerHttp, baseUrl, "POST", $"/api/projects/{devId}/items/query",
+    var browserQuery = await Api(ownerHttp, baseUrl, "POST", $"/api/v1/projects/{devId}/items/query",
         new { search = "Existing", limit = 10 });
     Check(JsonNode.DeepEquals(toolQuery, browserQuery), "query_items matches browser query");
     var seededVersion = toolQuery["groups"]![0]!["items"]![0]!["version"]!.GetValue<long>();
@@ -363,7 +363,7 @@ try
             ["version"] = seededVersion, ["value"] = new[] { ownerId, editorId, editorId }
         }, "p4-mcp-client"), "set_field owners");
     seededVersion = ownersUpdate["version"]!.GetValue<long>();
-    var browserAfterOwners = await Api(ownerHttp, baseUrl, "GET", $"/api/projects/{devId}/items/{seededId}");
+    var browserAfterOwners = await Api(ownerHttp, baseUrl, "GET", $"/api/v1/projects/{devId}/items/{seededId}");
     string[] Owners(JsonNode item) => item["values"]!.AsArray()
         .Single(v => v!["fieldId"]!.ToString() == ownersFieldId.ToString())!["value"]!.AsArray()
         .Select(v => v!.ToString()).OrderBy(x => x).ToArray();
@@ -456,7 +456,7 @@ try
             ["projectId"] = devId, ["itemId"] = parentId, ["version"] = parentVersion, ["parentId"] = parentId
         }, "p4-mcp-client");
     Check(selfParent["error"]!["code"]!.ToString() == "invalid_parent", "self parent rejected");
-    var foreignContent = await Api(ownerHttp, baseUrl, "POST", $"/api/projects/{contentId}/items",
+    var foreignContent = await Api(ownerHttp, baseUrl, "POST", $"/api/v1/projects/{contentId}/items",
         new { title = "Foreign content item" }, 201);
     var crossParent = await CallTool(mcp, baseUrl, editorSecret, "edit_item",
         new Dictionary<string, object?>
@@ -465,7 +465,7 @@ try
             ["parentId"] = foreignContent["id"]!.ToString()
         }, "p4-mcp-client");
     Check(crossParent["error"]!["code"]!.ToString() == "invalid_parent", "cross-project parent rejected");
-    var childAfterRejected = await Api(ownerHttp, baseUrl, "GET", $"/api/projects/{devId}/items/{childId}");
+    var childAfterRejected = await Api(ownerHttp, baseUrl, "GET", $"/api/v1/projects/{devId}/items/{childId}");
     Check(childAfterRejected["parentId"]!.ToString() == parentId.ToString() &&
         childAfterRejected["version"]!.GetValue<long>() == childVersion, "rejected parent edits do not change data");
     var readBackChild = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "get_item",
@@ -484,7 +484,7 @@ try
     var comments = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "list_comments",
         new Dictionary<string, object?> { ["projectId"] = devId, ["itemId"] = seededId }, "p4-mcp-client"), "list_comments");
     Check(comments.AsArray().Any(c => c!["body"]!.ToString() == deliveryText), "comment readable via tool");
-    var browserComments = await Api(ownerHttp, baseUrl, "GET", $"/api/projects/{devId}/items/{seededId}/comments");
+    var browserComments = await Api(ownerHttp, baseUrl, "GET", $"/api/v1/projects/{devId}/items/{seededId}/comments");
     Check(browserComments.AsArray().Any(c => c!["body"]!.ToString() == deliveryText), "comment visible in browser API");
     var activities = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "list_activities",
         new Dictionary<string, object?> { ["projectId"] = devId, ["itemId"] = seededId }, "p4-mcp-client"), "list_activities");
@@ -498,7 +498,7 @@ try
         }, "p4-mcp-client");
     Check(staleCommentStatus["error"]!["code"]!.ToString() == "version_conflict" &&
         staleCommentStatus["error"]!["recovery"]!.ToString() == "query_items", "stale status update conflicts");
-    var commentAfterConflict = await Api(ownerHttp, baseUrl, "GET", $"/api/projects/{devId}/items/{seededId}/comments");
+    var commentAfterConflict = await Api(ownerHttp, baseUrl, "GET", $"/api/v1/projects/{devId}/items/{seededId}/comments");
     Check(commentAfterConflict.AsArray().Any(c => c!["body"]!.ToString() == deliveryText),
         "previously published comment survives later status conflict");
     var statusUpdated = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "set_field",
@@ -508,7 +508,7 @@ try
             ["version"] = seededVersion, ["value"] = statusChoices[2]
         }, "p4-mcp-client"), "set status after conflict");
     seededVersion = statusUpdated["version"]!.GetValue<long>();
-    var browserStatus = await Api(ownerHttp, baseUrl, "GET", $"/api/projects/{devId}/items/{seededId}");
+    var browserStatus = await Api(ownerHttp, baseUrl, "GET", $"/api/v1/projects/{devId}/items/{seededId}");
     Check(browserStatus["values"]!.AsArray().Single(v => v!["fieldId"]!.ToString() == statusFieldId.ToString())!["choiceId"]!.ToString() == statusChoices[2],
         "status change visible in browser");
     var notesUpdate = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "set_field",
@@ -556,14 +556,14 @@ try
         "move with afterId succeeds");
     await ModuleChecks.Run(host.Services, cs, devId, childId, editorId: Guid.Parse(editorUser["id"]!.ToString()),
         statusFieldId, Guid.Parse(statusChoices[0]));
-    var restStaleMove = await Raw(editorHttp, baseUrl + $"/api/projects/{devId}/items/{childId}/move", HttpMethod.Post,
+    var restStaleMove = await Raw(editorHttp, baseUrl + $"/api/v1/projects/{devId}/items/{childId}/move", HttpMethod.Post,
         new { fieldId = statusFieldId, choiceId = statusChoices[0], version = childVersion - 1 }, []);
     Check(restStaleMove.Status == 412, "REST move shares version conflict rule");
     var toolStaleMove = await CallTool(mcp, baseUrl, editorSecret, "move_item",
         new Dictionary<string, object?> { ["projectId"] = devId, ["itemId"] = childId,
             ["fieldId"] = statusFieldId, ["choiceId"] = statusChoices[0], ["version"] = childVersion - 1 }, "p4-mcp-client");
     Check(toolStaleMove["error"]!["code"]!.ToString() == "version_conflict", "MCP move shares version conflict rule");
-    var deniedRestMove = await Raw(viewerHttp, baseUrl + $"/api/projects/{devId}/items/{childId}/move", HttpMethod.Post,
+    var deniedRestMove = await Raw(viewerHttp, baseUrl + $"/api/v1/projects/{devId}/items/{childId}/move", HttpMethod.Post,
         new { fieldId = statusFieldId, choiceId = statusChoices[0], version = childVersion }, []);
     Check(deniedRestMove.Status == 403, "REST viewer cannot move");
     var deniedToolMove = await CallTool(mcp, baseUrl, viewerSecret, "move_item",
@@ -571,7 +571,7 @@ try
             ["fieldId"] = statusFieldId, ["choiceId"] = statusChoices[0], ["version"] = childVersion }, "p4-mcp-client");
     Check(deniedToolMove["error"]!["code"]!.ToString() == "forbidden", "MCP viewer cannot move");
     passed.Add("PASS application modules: DI boundaries, failed save rollback, REST/MCP move conflict and denial parity");
-    var restMove = await Api(editorHttp, baseUrl, "POST", $"/api/projects/{devId}/items/{parentId}/move",
+    var restMove = await Api(editorHttp, baseUrl, "POST", $"/api/v1/projects/{devId}/items/{parentId}/move",
         new { fieldId = statusFieldId, choiceId = statusChoices[1], beforeId = childId, version = parentVersion });
     parentVersion = restMove["version"]!.GetValue<long>();
     Check(restMove["values"]!.AsArray().Single(v => v!["fieldId"]!.ToString() == statusFieldId.ToString())!["choiceId"]!.ToString() == statusChoices[1],
@@ -599,10 +599,10 @@ try
         }, "p4-mcp-client");
     Check(conflictEdit["error"]!["code"]!.ToString() == "version_conflict" &&
         conflictEdit["error"]!["recovery"]!.ToString() == "query_items", "old version conflict reports recovery");
-    var childStable = await Api(ownerHttp, baseUrl, "GET", $"/api/projects/{devId}/items/{childId}");
+    var childStable = await Api(ownerHttp, baseUrl, "GET", $"/api/v1/projects/{devId}/items/{childId}");
     Check(childStable["title"]!.ToString() == "Child Task", "stale edit did not overwrite data");
 
-    await Api(ownerHttp, baseUrl, "DELETE", $"/api/projects/{devId}/fields/{tagFieldId}/choices/{tagX}");
+    await Api(ownerHttp, baseUrl, "DELETE", $"/api/v1/projects/{devId}/fields/{tagFieldId}/choices/{tagX}");
     var invalidOption = await CallTool(mcp, baseUrl, editorSecret, "set_field",
         new Dictionary<string, object?>
         {
@@ -638,9 +638,9 @@ try
         contentAfter["values"]![0]!["fieldId"]!.ToString() == contentStatusFieldId.ToString() &&
         contentActs.AsArray().All(a => a!["type"]!.ToString() is "item.created" or "comment.added") &&
         contentComment["body"]!.ToString() == "普通评论，无流程记录", "comment does not invent owner/status/workflow records");
-    var contentProject = await Api(ownerHttp, baseUrl, "GET", $"/api/projects/{contentId}");
+    var contentProject = await Api(ownerHttp, baseUrl, "GET", $"/api/v1/projects/{contentId}");
     Check(contentProject["fields"]!.AsArray().Count == 1, "content field configuration unchanged");
-    await Api(ownerHttp, baseUrl, "POST", $"/api/projects/{contentId}/archive");
+    await Api(ownerHttp, baseUrl, "POST", $"/api/v1/projects/{contentId}/archive");
     var archivedDiscover = RequireOk(await CallTool(mcp, baseUrl, editorAltSecret, "discover_fields",
         new Dictionary<string, object?> { ["projectId"] = contentId }, "p4-mcp-client"), "archived project discover");
     Check(archivedDiscover["operations"]!.AsArray().All(x => x!.ToString() is "query_items" or "get_item" or
@@ -658,13 +658,13 @@ try
             ["query"] = new Dictionary<string, object?> { ["search"] = "Content Task" }
         }, "p4-mcp-client"), "archived project read");
     Check(archivedProjectQuery["groups"]![0]!["total"]!.GetValue<int>() == 1, "archived project remains readable");
-    await Api(ownerHttp, baseUrl, "POST", $"/api/projects/{contentId}/restore");
+    await Api(ownerHttp, baseUrl, "POST", $"/api/v1/projects/{contentId}/restore");
     passed.Add("PASS 3.1 project without owners/review config, archived project read-only discovery and write rejection");
 
     // Archive and restore item preserve number, fields, comments and history.
     var archiveComment = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "add_comment",
         new Dictionary<string, object?> { ["projectId"] = devId, ["itemId"] = seededId, ["body"] = "归档前评论" }, "p4-mcp-client"), "archive pre-comment");
-    var beforeArchive = await Api(ownerHttp, baseUrl, "GET", $"/api/projects/{devId}/items/{seededId}");
+    var beforeArchive = await Api(ownerHttp, baseUrl, "GET", $"/api/v1/projects/{devId}/items/{seededId}");
     var archivedItem = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "archive_item",
         new Dictionary<string, object?>
         {
@@ -690,7 +690,7 @@ try
         new Dictionary<string, object?> { ["projectId"] = devId, ["itemId"] = seededId, ["version"] = seededVersion }, "p4-mcp-client"), "restore_item");
     seededVersion = restoredItem["version"]!.GetValue<long>();
     Check(!restoredItem["isArchived"]!.GetValue<bool>(), "restore_item clears archived flag");
-    var restoredComments = await Api(ownerHttp, baseUrl, "GET", $"/api/projects/{devId}/items/{seededId}/comments");
+    var restoredComments = await Api(ownerHttp, baseUrl, "GET", $"/api/v1/projects/{devId}/items/{seededId}/comments");
     var restoredActivities = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "list_activities",
         new Dictionary<string, object?> { ["projectId"] = devId, ["itemId"] = seededId }, "p4-mcp-client"), "restored activities");
     Check(restoredItem["number"]!.ToString() == beforeArchive["number"]!.ToString() &&
@@ -737,7 +737,7 @@ try
     Check(cliConflict.ExitCode != 0 && JsonNode.Parse(cliConflict.Stdout)!["error"]!["code"]!.ToString() == "version_conflict" &&
         JsonNode.Parse(cliConflict.Stdout)!["error"]!["recovery"]!.ToString() == "query_items",
         $"CLI stale conflict mismatch: {cliConflict.ExitCode} {cliConflict.Stdout}");
-    var cliItemAfter = await Api(ownerHttp, baseUrl, "GET", $"/api/projects/{devId}/items/{cliItemId}");
+    var cliItemAfter = await Api(ownerHttp, baseUrl, "GET", $"/api/v1/projects/{devId}/items/{cliItemId}");
     Check(cliItemAfter["title"]!.ToString() == "CLI Renamed" && cliItemAfter["version"]!.GetValue<long>() == 2,
         "CLI conflict did not overwrite");
     var cliInvalidOption = RunCli(cliPath, repoRoot,
@@ -766,7 +766,7 @@ try
     passed.Add("PASS 2.3 CLI uses MCP, reads token via stdin/env/file without argv, emits JSON and non-zero codes for conflict/option/permission errors");
 
     // Role downgrade and removal revoke effective write/discovery access on the next call.
-    await Api(ownerHttp, baseUrl, "PATCH", $"/api/projects/{devId}/members/{editorId}", new { role = "Viewer" });
+    await Api(ownerHttp, baseUrl, "PATCH", $"/api/v1/projects/{devId}/members/{editorId}", new { role = "Viewer" });
     var downgradedDiscover = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "discover_fields",
         new Dictionary<string, object?> { ["projectId"] = devId }, "p4-mcp-client"), "downgraded discover");
     Check(downgradedDiscover["operations"]!.AsArray().Count == 5 &&
@@ -793,7 +793,7 @@ try
             ["query"] = new Dictionary<string, object?> { ["limit"] = 1 }
         }, "p4-mcp-client"), "viewer read before removal");
     Check(viewerBefore["groups"]![0]!["total"]!.GetValue<int>() >= 1, "viewer token works while member");
-    await Api(ownerHttp, baseUrl, "DELETE", $"/api/projects/{devId}/members/{viewerId}", null, 204);
+    await Api(ownerHttp, baseUrl, "DELETE", $"/api/v1/projects/{devId}/members/{viewerId}", null, 204);
     var removedQuery = await CallTool(mcp, baseUrl, viewerSecret, "query_items",
         new Dictionary<string, object?>
         {
@@ -855,9 +855,9 @@ try
     passed.Add("PASS 1.3 audit records actor, token, targeted project, tool, source and result; logs/audit redact credentials and full payloads");
 
     // Revocation: token is rejected on next call even with a valid browser cookie.
-    var revokeRead = await Api(viewerHttp, baseUrl, "DELETE", $"/api/tokens/{viewerTokenId}");
+    var revokeRead = await Api(viewerHttp, baseUrl, "DELETE", $"/api/v1/tokens/{viewerTokenId}");
     Check(revokeRead["revokedAt"] != null, "token revocation recorded");
-    var revokeAgain = await Api(viewerHttp, baseUrl, "DELETE", $"/api/tokens/{viewerTokenId}");
+    var revokeAgain = await Api(viewerHttp, baseUrl, "DELETE", $"/api/v1/tokens/{viewerTokenId}");
     Check(revokeAgain["revokedAt"] != null, "revocation idempotent");
     var revokedWithCookie = await McpPost(viewerHttp, baseUrl, viewerSecret,
         new JsonObject
@@ -867,7 +867,7 @@ try
         }, "p4-revoked-source");
     Check(revokedWithCookie.Status == 401 && revokedWithCookie.Text.Contains("token_revoked") &&
         !revokedWithCookie.Text.Contains("Existing"), "revoked token rejected without falling back to valid cookie");
-    var revokedListed = await Api(viewerHttp, baseUrl, "GET", "/api/tokens");
+    var revokedListed = await Api(viewerHttp, baseUrl, "GET", "/api/v1/tokens");
     Check(revokedListed.AsArray().Any(t => t!["id"]!.ToString() == viewerTokenId.ToString() && t!["revokedAt"] != null &&
         !revokedListed.ToJsonString().Contains(viewerSecret)), "revoked token visible without plaintext");
     await using (var afterRevokeDb = new ProjectsDb(dbOptions))
@@ -885,7 +885,7 @@ try
     // Backup/restore verifies token and audit storage plus existing work item data.
     var backupPath = Path.Combine(folder.FullName, "backup", "projects-before-revoke.db");
     Check(ProjectsHost.RunDatabaseTool(["--backup", dbFile, backupPath]) == 0, "backup tool succeeds");
-    var writeRevoke = await Api(editorHttp, baseUrl, "DELETE", $"/api/tokens/{editorTokenId}");
+    var writeRevoke = await Api(editorHttp, baseUrl, "DELETE", $"/api/v1/tokens/{editorTokenId}");
     Check(writeRevoke["revokedAt"] != null, "editor token revoked after backup");
     var revokedWriteCall = await McpPost(mcp, baseUrl, editorSecret,
         new JsonObject
@@ -913,7 +913,7 @@ try
     Check(restoredItemGet["title"]!.ToString() == "Existing Task", "restore preserves item and fields");
     using var restoredOwner = Client(restoredRoot);
     await Login(restoredOwner, restoredRoot, "owner", "secret");
-    var restoredBrowserComments = await Api(restoredOwner, restoredRoot, "GET", $"/api/projects/{devId}/items/{seededId}/comments");
+    var restoredBrowserComments = await Api(restoredOwner, restoredRoot, "GET", $"/api/v1/projects/{devId}/items/{seededId}/comments");
     Check(restoredBrowserComments.AsArray().Any(c => c!["body"]!.ToString() == deliveryText), "restore preserves collaboration history");
     await using (var restoredDbConn = new ProjectsDb(new DbContextOptionsBuilder<ProjectsDb>()
         .UseSqlite($"Data Source={restoredDb};Pooling=false").Options))
@@ -981,7 +981,7 @@ static HttpClient Client(string root) =>
 
 static async Task<JsonNode> Setup(HttpClient http, string root)
 {
-    using var response = await http.PostAsJsonAsync(root + "/api/auth/setup",
+    using var response = await http.PostAsJsonAsync(root + "/api/v1/auth/setup",
         new { username = "owner", displayName = "Owner", password = "secret" });
     var text = await response.Content.ReadAsStringAsync();
     Check(response.StatusCode == HttpStatusCode.Created, $"setup failed: {response.StatusCode} {text}");
@@ -990,7 +990,7 @@ static async Task<JsonNode> Setup(HttpClient http, string root)
 
 static async Task Login(HttpClient http, string root, string username, string password)
 {
-    using var response = await http.PostAsJsonAsync(root + "/api/auth/login", new { username, password });
+    using var response = await http.PostAsJsonAsync(root + "/api/v1/auth/login", new { username, password });
     Check(response.IsSuccessStatusCode, $"login failed: {response.StatusCode} {await response.Content.ReadAsStringAsync()}");
 }
 

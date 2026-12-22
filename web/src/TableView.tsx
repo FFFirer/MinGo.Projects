@@ -194,7 +194,7 @@ export function TableView(props: {
       await props.onItemChanged(saved)
       scheduleFocus()
     } catch (e) {
-      if (e instanceof ApiError && e.status === 412 && e.detail) {
+      if (e instanceof ApiError && e.status === 412 && e.current) {
         setCellError({
           itemId: item.id, column, conflict: true,
           message: "工作项已被其他成员更新，本地草稿已保留；请复制草稿后重新加载最新内容。"

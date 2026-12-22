@@ -110,7 +110,7 @@ async function api(method, suffix, body, version, expected) {
   if (apiCookie) headers.Cookie = apiCookie
   if (body !== undefined) headers["Content-Type"] = "application/json"
   if (version !== undefined) headers["If-Match"] = `"${version}"`
-  const url = suffix.startsWith("/api/") ? `http://127.0.0.1:${apiPort}${suffix}` : apiBase + suffix
+  const url = suffix.startsWith("/api/v1/") ? `http://127.0.0.1:${apiPort}${suffix}` : apiBase + suffix
   const response = await fetch(url, {
     method, headers, body: body === undefined ? undefined : JSON.stringify(body)
   })
@@ -131,7 +131,7 @@ async function createItem(projectId, title, body = "") {
   return api("POST", `/${projectId}/items`, { title, body })
 }
 async function createUserApi(username, displayName = username) {
-  return api("POST", "/api/users", { username, displayName, password: "secret" })
+  return api("POST", "/api/v1/users", { username, displayName, password: "secret" })
 }
 async function addMemberApi(projectId, username, role) {
   return api("POST", `/${projectId}/members`, { username, role })
@@ -223,7 +223,7 @@ async function setup() {
   const db = path.join(tempDir, "projects.db")
   const dll = path.join(root, "server", "bin", "Debug", "net10.0", "Projects.dll")
   apiPort = await freePort()
-  apiBase = `http://127.0.0.1:${apiPort}/api/projects`
+  apiBase = `http://127.0.0.1:${apiPort}/api/v1/projects`
   apiProcess = spawn("dotnet", [
     dll, "--environment", "Development", "--urls", `http://127.0.0.1:${apiPort}`,
     "--ConnectionStrings:Projects", `Data Source=${db}`, "--Logging:LogLevel:Default", "Critical"
@@ -248,7 +248,7 @@ async function setup() {
   const page = await context.newPage()
   trackPage(page)
   await scenarioAuthBootstrap(page)
-  const cookie = (await context.cookies(webBase)).find(item => item.name === "mingo_session")
+  const cookie = (await context.cookies(webBase + "/api/v1")).find(item => item.name === "mingo_session")
   check(cookie, "setup via browser should establish session cookie")
   apiCookie = `mingo_session=${cookie.value}`
   await page.close()
@@ -360,7 +360,7 @@ async function scenarioAuthBootstrap(page) {
   await anonPage.getByLabel("密码").fill("secret")
   await anonPage.getByRole("button", { name: "登录", exact: true }).click()
   await anonPage.getByRole("heading", { name: "项目", exact: true }).waitFor()
-  const repeatSetup = await anonContext.request.post(`${webBase}/api/auth/setup`, {
+  const repeatSetup = await anonContext.request.post(`${webBase}/api/v1/auth/setup`, {
     data: { username: "intruder", displayName: "Intruder", password: "secret" }
   })
   check(repeatSetup.status() === 409 && (await repeatSetup.json()).code === "already_initialized",
@@ -667,7 +667,7 @@ async function scenarioToolbar(page) {
   let releaseHold
   let holdTriggered = false
   const hold = new Promise(resolve => { releaseHold = resolve })
-  await page.route(`**/api/projects/${old.id}/items/query`, async route => {
+  await page.route(`**/api/v1/projects/${old.id}/items/query`, async route => {
     try {
       const body = route.request().postDataJSON()
       if (!holdTriggered && body.search === "Old") {
@@ -701,7 +701,7 @@ async function scenarioToolbar(page) {
   check(JSON.stringify(newIds) === JSON.stringify(newItems.map(i => i.id).sort()),
     "stale old response does not overwrite new project")
   check((await page.getByLabel("搜索工作项").inputValue()) === "", "new project starts from first page with empty search")
-  await page.unroute(`**/api/projects/${old.id}/items/query`)
+  await page.unroute(`**/api/v1/projects/${old.id}/items/query`)
   console.log("PASS 2C unified query, save/reset/share, view copy, stale response isolation")
 }
 
@@ -966,8 +966,8 @@ async function scenarioP3(page) {
   const status = project.fields[0]
   const statusId = status.id
   const devChoice = status.choices[1].id
-  await api("POST", "/api/users", { username: "editor", displayName: "Editor", password: "secret" })
-  await api("POST", "/api/users", { username: "viewer", displayName: "Viewer", password: "secret" })
+  await api("POST", "/api/v1/users", { username: "editor", displayName: "Editor", password: "secret" })
+  await api("POST", "/api/v1/users", { username: "viewer", displayName: "Viewer", password: "secret" })
   await api("POST", `/${pid}/members`, { username: "editor", role: "Editor" })
   await api("POST", `/${pid}/members`, { username: "viewer", role: "Viewer" })
   const item = await createItem(pid, "协作任务", "base")
@@ -1102,7 +1102,7 @@ async function scenarioP3(page) {
     window.__sseSources.every(source => source.readyState === 2)),
     "removed viewer SSE connection closed")
   await waitFor(async () => (await viewerPage.getByRole("link", { name: "P3协作" }).count()) === 0, "removed project hidden")
-  await viewerPage.route("**/api/auth/logout", route => route.fulfill({ status: 412, json: { code: "logout_failed" } }), { times: 1 })
+  await viewerPage.route("**/api/v1/auth/logout", route => route.fulfill({ status: 412, json: { code: "logout_failed" } }), { times: 1 })
   await viewerPage.getByRole("button", { name: "账户菜单" }).click()
   await viewerPage.getByRole("button", { name: "退出登录" }).click()
   await viewerPage.getByText(/退出登录失败/).waitFor()
@@ -1396,7 +1396,7 @@ async function scenarioP5SettingsAdmin(page) {
   await page.getByRole("link", { name: "系统管理" }).click()
   await page.getByText("系统概览").first().waitFor()
   check(new URL(page.url()).pathname === "/settings/system/overview", "system admin has independent URL")
-  const caps = await page.evaluate(async () => (await fetch("/api/admin/capabilities")).json())
+  const caps = await page.evaluate(async () => (await fetch("/api/v1/admin/capabilities")).json())
   check(caps.isAdmin === true && caps.groups.some(g => g.id === "overview") && caps.account.username === "owner",
     "admin capabilities come from server session")
   check(await page.getByRole("link", { name: "返回项目" }).isVisible(), "system admin can return to workspace")
@@ -1407,7 +1407,7 @@ async function scenarioP5SettingsAdmin(page) {
     await page.getByLabel("用户名", { exact: true }).fill(accountName)
     await page.getByLabel("显示名", { exact: true }).fill("同名账户")
     await page.getByLabel("初始密码", { exact: true }).fill("private-ui-password")
-    const responsePromise = page.waitForResponse(r => r.url().endsWith("/api/users") && r.request().method() === "POST")
+    const responsePromise = page.waitForResponse(r => r.url().endsWith("/api/v1/users") && r.request().method() === "POST")
     await page.getByRole("button", { name: "创建账户", exact: true }).click()
     const response = await responsePromise
     check(response.status() === (duplicate ? 409 : 201), "account creation status")
@@ -1451,7 +1451,7 @@ async function scenarioP5SettingsAdmin(page) {
     await ownerUi.page.goto(`${webBase}/settings/system/overview`, { waitUntil: "load" })
     await ownerUi.page.getByRole("heading", { name: "无权访问系统管理" }).waitFor()
     check(await ownerUi.page.getByText("系统概览").count() === 0, "denied admin page shows no system data")
-    const direct = await ownerUi.ctx.request.get(`${webBase}/api/admin/capabilities`)
+    const direct = await ownerUi.ctx.request.get(`${webBase}/api/v1/admin/capabilities`)
     check(direct.status() === 403, `project owner admin API denied: ${direct.status()}`)
     const directBody = await direct.json()
     check(!directBody.groups && !directBody.account && directBody.code === "forbidden",
@@ -1558,7 +1558,7 @@ async function scenarioP5ProjectSettings(page) {
     check(await editorUi.page.getByLabel("字段名 风险", { exact: true }).isDisabled(),
       "regular member field controls are read-only")
     const before = (await api("GET", `/${project.id}`)).fields.length
-    const denied = await editorUi.ctx.request.post(`${webBase}/api/projects/${project.id}/fields/`, {
+    const denied = await editorUi.ctx.request.post(`${webBase}/api/v1/projects/${project.id}/fields/`, {
       data: { key: "denied", name: "Denied", type: "Text" }
     })
     check(denied.status() === 403, "server rejects regular member field management")
@@ -1599,7 +1599,7 @@ async function scenarioP5HomeNav(page) {
   await createUserApi("homeother", "Home Other")
   const otherUi = await loginFreshPage("homeother", "secret")
   try {
-    const created = await otherUi.ctx.request.post(`${webBase}/api/projects`, {
+    const created = await otherUi.ctx.request.post(`${webBase}/api/v1/projects`, {
       data: { name: "他人私密项目", statuses: ["Todo"] }
     })
     check(created.ok(), "other user creates private project")
@@ -1748,7 +1748,7 @@ async function scenarioP5HomeNav(page) {
     check(await viewerUi.page.getByRole("button", { name: "保存视图" }).count() === 0,
       "viewer has no shared view save control")
     check(await viewerUi.page.getByText("临时修改").isVisible(), "viewer sees temporary-only marker")
-    const forbidden = await viewerUi.ctx.request.patch(`${webBase}/api/projects/${draftProject.id}/views/${draftTable.id}`, {
+    const forbidden = await viewerUi.ctx.request.patch(`${webBase}/api/v1/projects/${draftProject.id}/views/${draftTable.id}`, {
       data: { config: { ...savedConfig, search: "试图覆盖" } }
     })
     check(forbidden.status() === 403, `server rejects viewer shared view write: ${forbidden.status()}`)
@@ -1939,7 +1939,7 @@ async function scenarioP5BoardQuickCreate(page) {
     document.activeElement?.getAttribute("aria-label") === "在 High 列快速添加工作项"), "column menu focuses quick add")
   let itemPosts = 0
   const onPost = request => {
-    if (request.method() === "POST" && request.url().endsWith(`/api/projects/${project.id}/items`)) itemPosts++
+    if (request.method() === "POST" && request.url().endsWith(`/api/v1/projects/${project.id}/items`)) itemPosts++
   }
   page.on("request", onPost)
   await highInput.fill("高优先级任务")
@@ -1966,7 +1966,7 @@ async function scenarioP5BoardQuickCreate(page) {
   await page.waitForTimeout(150)
   check(itemPosts === 2, "blank column title does not submit")
 
-  await page.route(`**/api/projects/${project.id}/items`, async route => {
+  await page.route(`**/api/v1/projects/${project.id}/items`, async route => {
     if (route.request().method() === "POST") {
       await route.fulfill({ status: 500, json: { code: "request_failed", path: null } })
       return
@@ -1977,7 +1977,7 @@ async function scenarioP5BoardQuickCreate(page) {
   await highInput.press("Enter")
   await page.locator(".board-column[data-group='" + high.id + "'] [role='alert']").waitFor()
   check((await highInput.inputValue()) === "失败保留", "column quick add failure keeps input")
-  await page.unroute(`**/api/projects/${project.id}/items`)
+  await page.unroute(`**/api/v1/projects/${project.id}/items`)
   await highInput.press("Enter")
   await waitFor(async () => (await api("GET", `/${project.id}/items`)).some(i => i.title === "失败保留"),
     "column quick add retry succeeds")
@@ -2005,7 +2005,7 @@ async function scenarioP5BoardQuickCreate(page) {
     document.activeElement?.getAttribute("aria-label") === "快速创建标题"), "quick create focuses title")
   let quickPosts = 0
   const onQuickPost = request => {
-    if (request.method() === "POST" && request.url().endsWith(`/api/projects/${project.id}/items`)) quickPosts++
+    if (request.method() === "POST" && request.url().endsWith(`/api/v1/projects/${project.id}/items`)) quickPosts++
   }
   page.on("request", onQuickPost)
   await quickInput.fill("全局创建一")
@@ -2022,7 +2022,7 @@ async function scenarioP5BoardQuickCreate(page) {
   await quickInput.press("Enter")
   await page.waitForTimeout(120)
   check(quickPosts === 2, "global overlay blank title does nothing")
-  await page.route(`**/api/projects/${project.id}/items`, async route => {
+  await page.route(`**/api/v1/projects/${project.id}/items`, async route => {
     if (route.request().method() === "POST") {
       await route.fulfill({ status: 500, json: { code: "request_failed", path: null } })
       return
@@ -2033,7 +2033,7 @@ async function scenarioP5BoardQuickCreate(page) {
   await quickInput.press("Enter")
   await quick.getByRole("alert").waitFor()
   check((await quickInput.inputValue()) === "全局失败", "global overlay failure keeps input")
-  await page.unroute(`**/api/projects/${project.id}/items`)
+  await page.unroute(`**/api/v1/projects/${project.id}/items`)
   await quickInput.press("Enter")
   await waitFor(async () => (await api("GET", `/${project.id}/items`)).some(i => i.title === "全局失败"),
     "global overlay retry succeeds")
@@ -2054,7 +2054,7 @@ async function scenarioP5ItemNavigation(page) {
   const views = await api("GET", `/${project.id}/views`)
   const view = views.find(v => v.config.layout === "table")
   const requests = []
-  await page.route(`**/api/projects/${project.id}/items/query`, async route => {
+  await page.route(`**/api/v1/projects/${project.id}/items/query`, async route => {
     const body = route.request().postDataJSON()
     requests.push(body)
     const second = !!body.cursor
@@ -2083,12 +2083,12 @@ async function scenarioP5ItemNavigation(page) {
   await page.getByRole("button", { name: "上一条", exact: true }).click()
   await waitFor(async () => page.url().endsWith(items[1].id), "previous crosses page without skipping")
   await page.getByRole("dialog", { name: "工作项详情" }).waitFor()
-  await page.route(`**/api/projects/${project.id}/items/${items[2].id}`, route => route.fulfill({ status: 403, json: { code: "forbidden" } }))
+  await page.route(`**/api/v1/projects/${project.id}/items/${items[2].id}`, route => route.fulfill({ status: 403, json: { code: "forbidden" } }))
   await page.getByRole("button", { name: "下一条", exact: true }).click()
   await page.getByRole("dialog", { name: "工作项详情" }).waitFor({ state: "detached" })
   check(!(await page.locator(".detail-drawer").count()), "denied target clears old detail")
-  await page.unroute(`**/api/projects/${project.id}/items/${items[2].id}`)
-  await page.unroute(`**/api/projects/${project.id}/items/query`)
+  await page.unroute(`**/api/v1/projects/${project.id}/items/${items[2].id}`)
+  await page.unroute(`**/api/v1/projects/${project.id}/items/query`)
   console.log("PASS P1-05 adjacent navigation, cursor continuity, boundaries and denied target")
 }
 
@@ -2174,7 +2174,7 @@ async function scenarioP5DetailMarkdownKeyboard(page) {
   await page.getByLabel("属性 备注").focus()
   await waitFor(async () => (await api("GET", `/${project.id}/items/${child.id}`)).title === "模糊标题",
     "title saves on blur")
-  await page.route(`**/api/projects/${project.id}/items/${child.id}`, async route => {
+  await page.route(`**/api/v1/projects/${project.id}/items/${child.id}`, async route => {
     if (route.request().method() === "PATCH") {
       await route.fulfill({ status: 500, json: { code: "request_failed", path: null } })
       return
@@ -2186,7 +2186,7 @@ async function scenarioP5DetailMarkdownKeyboard(page) {
   await page.getByRole("button", { name: "重试保存标题" }).waitFor()
   check((await titleInput.inputValue()) === "失败标题", "failed title save preserves draft")
   check((await api("GET", `/${project.id}/items/${child.id}`)).title === "模糊标题", "failed title save does not alter server")
-  await page.unroute(`**/api/projects/${project.id}/items/${child.id}`)
+  await page.unroute(`**/api/v1/projects/${project.id}/items/${child.id}`)
   await page.getByRole("button", { name: "重试保存标题" }).click()
   await waitFor(async () => (await api("GET", `/${project.id}/items/${child.id}`)).title === "失败标题",
     "title retry succeeds")
@@ -2200,7 +2200,7 @@ async function scenarioP5DetailMarkdownKeyboard(page) {
     const item = await api("GET", `/${project.id}/items/${child.id}`)
     return item.values.some(v => v.fieldId === priority.id && v.value === med.id)
   }, "property saves on blur")
-  await page.route(`**/api/projects/${project.id}/items/${child.id}/fields/${priority.id}`, async route => {
+  await page.route(`**/api/v1/projects/${project.id}/items/${child.id}/fields/${priority.id}`, async route => {
     if (route.request().method() === "PUT") {
       await route.fulfill({ status: 500, json: { code: "request_failed", path: null } })
       return
@@ -2213,7 +2213,7 @@ async function scenarioP5DetailMarkdownKeyboard(page) {
   const priorityError = page.locator(`.drawer-value[data-field-id="${priority.id}"] [role="alert"]`)
   await priorityError.waitFor()
   check((await prioritySelect.inputValue()) === high.id, "failed property save keeps draft selection")
-  await page.unroute(`**/api/projects/${project.id}/items/${child.id}/fields/${priority.id}`)
+  await page.unroute(`**/api/v1/projects/${project.id}/items/${child.id}/fields/${priority.id}`)
   await page.locator(`.drawer-value[data-field-id="${priority.id}"] button`).click()
   await waitFor(async () => {
     const item = await api("GET", `/${project.id}/items/${child.id}`)
@@ -2366,7 +2366,7 @@ async function scenarioP5DetailMarkdownKeyboard(page) {
   // IME composition in quick add does not create; normal Enter creates; Tab commits and moves cell.
   await page.getByLabel("搜索工作项").fill("")
   await waitFor(async () => (await rowIds(page)).length === 2, "clearing search restores rows before quick add")
-  await page.route(`**/api/projects/${project.id}/items`, async route => {
+  await page.route(`**/api/v1/projects/${project.id}/items`, async route => {
     if (route.request().method() === "POST") {
       await route.fulfill({ status: 409, json: { code: "invalid_name", path: null } })
       return
@@ -2380,7 +2380,7 @@ async function scenarioP5DetailMarkdownKeyboard(page) {
   await page.waitForTimeout(120)
   check(await page.getByRole("alert").count() === 0, "IME composition Enter does not submit quick add")
   await quickInput.dispatchEvent("compositionend")
-  await page.unroute(`**/api/projects/${project.id}/items`)
+  await page.unroute(`**/api/v1/projects/${project.id}/items`)
   await quickInput.press("Enter")
   await waitFor(async () => (await api("GET", `/${project.id}/items`)).some(i => i.title === "输入法任务"),
     "quick add submits after composition ends")
@@ -2450,7 +2450,7 @@ async function scenarioP5FeedbackResponsive(page) {
 
   // Query failure offers retry; loading shows spinner.
   let failuresLeft = 2
-  await page.route(`**/api/projects/${project.id}/items/query`, async route => {
+  await page.route(`**/api/v1/projects/${project.id}/items/query`, async route => {
     if (failuresLeft > 0) {
       failuresLeft--
       await route.fulfill({ status: 500, json: { code: "request_failed", path: null } })
@@ -2463,11 +2463,11 @@ async function scenarioP5FeedbackResponsive(page) {
   await queryError.waitFor()
   await queryError.getByRole("button", { name: "重试" }).click()
   await waitFor(async () => (await rowIds(page)).length === 2, "query retry loads rows")
-  await page.unroute(`**/api/projects/${project.id}/items/query`)
+  await page.unroute(`**/api/v1/projects/${project.id}/items/query`)
   let releaseQuery
   const heldQuery = new Promise(resolve => { releaseQuery = resolve })
   let holdRequests = true
-  await page.route(`**/api/projects/${project.id}/items/query`, async route => {
+  await page.route(`**/api/v1/projects/${project.id}/items/query`, async route => {
     if (holdRequests) await heldQuery
     await route.continue()
   })
@@ -2476,7 +2476,7 @@ async function scenarioP5FeedbackResponsive(page) {
   holdRequests = false
   releaseQuery()
   await waitFor(async () => (await rowIds(page)).length === 2, "delayed query returns rows")
-  await page.unroute(`**/api/projects/${project.id}/items/query`)
+  await page.unroute(`**/api/v1/projects/${project.id}/items/query`)
 
   // No results can reset.
   await page.getByLabel("搜索工作项").fill("不存在的结果")
@@ -2838,7 +2838,7 @@ async function scenarioExternalEvents(page) {
     const timestamp = Math.floor(Date.now() / 1000)
     const signature = "sha256=" + createHmac("sha256", secret)
       .update(`${timestamp}.${body}`).digest("hex")
-    const response = await fetch(`http://127.0.0.1:${apiPort}/api/webhooks/${project.id}/${source}`, {
+    const response = await fetch(`http://127.0.0.1:${apiPort}/api/v1/webhooks/${project.id}/${source}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -2880,7 +2880,7 @@ async function scenarioExternalEvents(page) {
   await page.getByRole("button", { name: "保存来源配置" }).click()
   await page.locator('.integration-card[data-integration-source="github"]').waitFor()
   check((await page.locator('.integration-card[data-integration-source="github"]').innerText())
-    .includes(`/api/webhooks/${project.id}/github`), "GitHub source saved through UI")
+    .includes(`/api/v1/webhooks/${project.id}/github`), "GitHub source saved through UI")
   const savedIntegration = await api("GET", `/${project.id}/integrations/github`)
   check(savedIntegration.mapping.title === true && savedIntegration.mapping.body === false &&
     savedIntegration.mapping.labels.length === 1 && savedIntegration.mapping.labels[0].label === "urgent",

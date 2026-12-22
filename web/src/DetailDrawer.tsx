@@ -99,8 +99,8 @@ function PropertyRow(props: {
       setDraft(rawToDraft(props.field, fieldValue(saved, props.field.id)))
       props.onSaved(saved)
     } catch (e) {
-      if (e instanceof ApiError && e.status === 412 && e.detail) {
-        props.onConflict(localText(), e.detail as Item)
+      if (e instanceof ApiError && e.status === 412 && e.current) {
+        props.onConflict(localText(), e.current as Item)
       } else {
         const message = errorMessage(e)
         setError(message); props.onError(message)
@@ -306,8 +306,8 @@ export function DetailDrawer(props: {
       setTitleDirty(false); setTitleBase(saved.version); setTitleDraft(saved.title)
       onSaved(saved)
     } catch (e) {
-      if (e instanceof ApiError && e.status === 412 && e.detail)
-        handleConflict(titleDraft(), e.detail as Item, "title")
+      if (e instanceof ApiError && e.status === 412 && e.current)
+        handleConflict(titleDraft(), e.current as Item, "title")
       else {
         const message = errorMessage(e)
         setTitleError(message); props.onError(message)
@@ -329,8 +329,8 @@ export function DetailDrawer(props: {
       setBodyEditing(false); setBodyDraft(saved.body); setBodyBase(saved.version)
       onSaved(saved)
     } catch (e) {
-      if (e instanceof ApiError && e.status === 412 && e.detail)
-        handleConflict(bodyDraft(), e.detail as Item, "body")
+      if (e instanceof ApiError && e.status === 412 && e.current)
+        handleConflict(bodyDraft(), e.current as Item, "body")
       else {
         const message = errorMessage(e)
         setBodyError(message); props.onError(message)
@@ -369,8 +369,8 @@ export function DetailDrawer(props: {
       if (archive) props.onArchived(saved)
       else notify("工作项已恢复")
     } catch (e) {
-      if (e instanceof ApiError && e.status === 412 && e.detail) {
-        handleConflict(`${props.item.isArchived ? "恢复" : "归档"}工作项`, e.detail as Item, "archive")
+      if (e instanceof ApiError && e.status === 412 && e.current) {
+        handleConflict(`${props.item.isArchived ? "恢复" : "归档"}工作项`, e.current as Item, "archive")
       } else {
         const message = errorMessage(e)
         setLocalError(message); props.onError(message)

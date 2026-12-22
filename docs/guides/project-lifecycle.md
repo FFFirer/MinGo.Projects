@@ -1,22 +1,22 @@
 # 项目生命周期使用说明
 
-对应变更 [1A 项目生命周期](../../openspec/changes/archive/2026-12-19-p1a-project-lifecycle/proposal.md)、需求 R01。接口根路径为 `/api/projects`，错误统一返回 `{ "code": "错误码", "path": "可选字段路径" }`。
+对应变更 [1A 项目生命周期](../../openspec/changes/archive/2026-12-19-p1a-project-lifecycle/proposal.md)、需求 R01。接口根路径为 `/api/v1/projects`，错误统一返回 RFC 9457 `application/problem+json`，包含 `type`、`title`、`status`、`instance`、`code`、`traceId`，可选 `path`；详见 [API v1 契约](api-v1.md)。
 
 ## 接口
 
 | 方法与路径 | 说明 |
 | --- | --- |
-| `GET /api/projects?archived=false` | 默认只列出活动项目；`archived=true` 只列出归档项目。按名称排序。 |
-| `POST /api/projects` | 新建项目。`name` 必填；可选 `description` 与 `statuses`（字符串数组）。 |
-| `GET /api/projects/{projectId}` | 读取项目详情，含 `archivedAt` 与按位置排序的 `fields`。 |
-| `PATCH /api/projects/{projectId}` | 局部更新 `name`、`description`；未提供字段保持原值，`description: ""` 清空描述。 |
-| `POST /api/projects/{projectId}/archive` | 归档项目，重复调用保持同一 `archivedAt`。 |
-| `POST /api/projects/{projectId}/restore` | 恢复项目，重复调用结果相同。 |
+| `GET /api/v1/projects?archived=false` | 默认只列出活动项目；`archived=true` 只列出归档项目。按名称排序。 |
+| `POST /api/v1/projects` | 新建项目。`name` 必填；可选 `description` 与 `statuses`（字符串数组）。 |
+| `GET /api/v1/projects/{projectId}` | 读取项目详情，含 `archivedAt` 与按位置排序的 `fields`。 |
+| `PATCH /api/v1/projects/{projectId}` | 局部更新 `name`、`description`；未提供字段保持原值，`description: ""` 清空描述。 |
+| `POST /api/v1/projects/{projectId}/archive` | 归档项目，重复调用保持同一 `archivedAt`。 |
+| `POST /api/v1/projects/{projectId}/restore` | 恢复项目，重复调用结果相同。 |
 
 新建项目示例：
 
 ```json
-POST /api/projects
+POST /api/v1/projects
 {
   "name": "研发",
   "description": "**本周目标**",

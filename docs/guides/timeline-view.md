@@ -36,8 +36,8 @@
 - 每条有效记录、待补日期记录和区间错误记录均提供原生日期输入：
   - `开始日期 <工作项标题>` / `结束日期 <工作项标题>`（开始与结束映射到同一字段时为 `日期 <工作项标题>`）。
 - 修改日期直接调用既有版本化字段接口：
-  - 设置日期：`PUT /api/projects/{projectId}/items/{itemId}/fields/{fieldId}`，`If-Match: "<version>"`，请求体 `{ "value": "yyyy-MM-dd" }`。
-  - 清空可选日期：`DELETE /api/projects/{projectId}/items/{itemId}/fields/{fieldId}`，`If-Match: "<version>"`。
+  - 设置日期：`PUT /api/v1/projects/{projectId}/items/{itemId}/fields/{fieldId}`，`If-Match: "<version>"`，请求体 `{ "value": "yyyy-MM-dd" }`。
+  - 清空可选日期：`DELETE /api/v1/projects/{projectId}/items/{itemId}/fields/{fieldId}`，`If-Match: "<version>"`。
 - 成功后工作项版本递增并重新执行统一查询：时间轴立即更新，切回表格/看板或同一视图的表格布局时显示同一工作项的新日期，不存在额外任务副本。
 - 过期版本返回 412 `version_conflict`（附带当前工作项快照），不会覆盖其他成员修改；无效日期返回 400 `invalid_value`；只读成员（Viewer）或归档项目的日期输入禁用/被拒绝。
 - 仅使用既有权限与写入接口，未引入单独的时间轴写接口或数据表。

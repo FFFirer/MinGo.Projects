@@ -97,14 +97,14 @@ export class ApiError extends Error {
   code: string
   status: number
   path: string | null
-  detail: unknown
-  constructor(status: number, code: string, path: string | null, detail: unknown = null) {
+  current: unknown
+  constructor(status: number, code: string, path: string | null, current: unknown = null) {
     super(code)
     this.name = "ApiError"
     this.status = status
     this.code = code
     this.path = path
-    this.detail = detail
+    this.current = current
   }
 }
 
@@ -193,7 +193,7 @@ export function errorMessage(error: unknown): string {
 }
 
 function base(projectId?: string) {
-  return "/api/projects" + (projectId ? `/${projectId}` : "")
+  return "/api/v1/projects" + (projectId ? `/${projectId}` : "")
 }
 
 async function request<T>(path: string, init?: RequestInit & { version?: number }): Promise<T> {
@@ -210,16 +210,16 @@ async function request<T>(path: string, init?: RequestInit & { version?: number 
   if (!response.ok) {
     let code = "request_failed"
     let errorPath: string | null = null
-    let detail: unknown = null
+    let current: unknown = null
     try {
       const body = await response.json()
-      code = body.error ?? body.code ?? code
+      code = body.code ?? code
       errorPath = body.path ?? null
-      detail = body.detail ?? null
+      current = body.current ?? null
     } catch { /* non-JSON error */ }
-    if (response.status === 401 && !path.startsWith("/api/auth/"))
+    if (response.status === 401 && !path.startsWith("/api/v1/auth/"))
       window.dispatchEvent(new CustomEvent("mingo-auth-expired"))
-    throw new ApiError(response.status, code, errorPath, detail)
+    throw new ApiError(response.status, code, errorPath, current)
   }
   if (response.status === 204) return undefined as T
   return await response.json() as T
@@ -235,19 +235,19 @@ function send<T>(method: string, path: string, body?: unknown, extra?: { version
 }
 
 export const api = {
-  authStatus: () => request<AuthStatus>("/api/auth/status"),
+  authStatus: () => request<AuthStatus>("/api/v1/auth/status"),
   setup: (input: { username: string; displayName: string; password: string }) =>
-    send<User>("POST", "/api/auth/setup", input),
-  login: (input: { username: string; password: string }) => send<User>("POST", "/api/auth/login", input),
-  logout: () => send<void>("POST", "/api/auth/logout"),
-  listUsers: (search = "") => request<User[]>(`/api/users?search=${encodeURIComponent(search)}`),
+    send<User>("POST", "/api/v1/auth/setup", input),
+  login: (input: { username: string; password: string }) => send<User>("POST", "/api/v1/auth/login", input),
+  logout: () => send<void>("POST", "/api/v1/auth/logout"),
+  listUsers: (search = "") => request<User[]>(`/api/v1/users?search=${encodeURIComponent(search)}`),
   createUser: (input: { username: string; displayName: string; password: string }) =>
-    send<User>("POST", "/api/users", input),
-  adminCapabilities: () => request<AdminCapabilities>("/api/admin/capabilities"),
+    send<User>("POST", "/api/v1/users", input),
+  adminCapabilities: () => request<AdminCapabilities>("/api/v1/admin/capabilities"),
 
-  listTokens: () => request<ToolToken[]>("/api/tokens"),
-  createToken: (name?: string) => send<IssuedToolToken>("POST", "/api/tokens", { name }),
-  revokeToken: (tokenId: string) => send<ToolToken>("DELETE", `/api/tokens/${tokenId}`),
+  listTokens: () => request<ToolToken[]>("/api/v1/tokens"),
+  createToken: (name?: string) => send<IssuedToolToken>("POST", "/api/v1/tokens", { name }),
+  revokeToken: (tokenId: string) => send<ToolToken>("DELETE", `/api/v1/tokens/${tokenId}`),
 
   listProjects: (archived = false) => request<Project[]>(base() + `?archived=${archived}`),
   createProject: (input: { name: string; statuses?: string[]; description?: string }) => send<Project>("POST", base(), input),
