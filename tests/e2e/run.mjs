@@ -704,6 +704,37 @@ async function scenarioToolbar(page) {
   console.log("PASS 2C unified query, save/reset/share, view copy, stale response isolation")
 }
 
+async function assertBoardDragIgnored(page, projectId, sourceId) {
+  const beforeIds = await boardIds(page)
+  const before = await api("GET", `/${projectId}/items/${sourceId}`)
+  let moves = 0
+  const onRequest = request => {
+    if (request.method() === "POST" && request.url().endsWith("/move")) moves++
+  }
+  page.on("request", onRequest)
+  try {
+    check(await page.locator(".drag-handle").count() === 0, "no card drag handle")
+    check(await page.locator('.board-card[draggable="true"]').count() === 0, "no draggable cards")
+    await page.evaluate(sourceId => {
+      const source = document.querySelector(`.board-card[data-item-id="${sourceId}"]`)
+      if (!source) throw new Error("source card missing")
+      for (const target of document.querySelectorAll(".board-card, .board-column")) {
+        const data = new DataTransfer()
+        data.setData("text/plain", sourceId)
+        source.dispatchEvent(new DragEvent("dragstart", { bubbles: true, cancelable: true, dataTransfer: data }))
+        target.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: data }))
+        target.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: data }))
+        source.dispatchEvent(new DragEvent("dragend", { bubbles: true, cancelable: true, dataTransfer: data }))
+      }
+    }, sourceId)
+    await page.waitForTimeout(150)
+    check(moves === 0, "drag/drop sends no move requests")
+    check(JSON.stringify(await boardIds(page)) === JSON.stringify(beforeIds), "drag/drop leaves layout unchanged")
+    check(JSON.stringify(await api("GET", `/${projectId}/items/${sourceId}`)) === JSON.stringify(before),
+      "drag/drop leaves persisted item unchanged")
+  } finally { page.off("request", onRequest) }
+}
+
 async function scenarioBoard(page) {
   const project = await createProject("看板测试", ["Todo", "Dev", "Review"])
   const status = project.fields[0]
@@ -732,15 +763,9 @@ async function scenarioBoard(page) {
     "card field setting persists")
   const initialOrder = await page.locator(`[data-group="${todo}"] .board-card`).evaluateAll(cards => cards.map(c => c.dataset.itemId))
   check(initialOrder.length === 4, "all items in status column")
-  await page.getByRole("button", { name: "二 上移" }).click()
-  await waitFor(async () => {
-    const order = await page.locator(`[data-group="${todo}"] .board-card`).evaluateAll(cards => cards.map(c => c.dataset.itemId))
-    return order[0] === items[1].id
-  }, "keyboard move within column")
-  await page.reload({ waitUntil: "load" })
-  await waitBoardCards(page, 4)
-  check((await page.locator(`[data-group="${todo}"] .board-card`).evaluateAll(cards => cards.map(c => c.dataset.itemId)))[0] === items[1].id,
-    "manual order persists after refresh")
+  await assertBoardDragIgnored(page, project.id, items[0].id)
+  check(await page.locator('.board-card button[aria-label$=" 上移"], .board-card button[aria-label$=" 下移"]').count() === 0,
+    "board has no within-column reorder controls")
 
   await page.getByLabel("分组字段").selectOption(priority.id)
   await waitFor(async () => (await page.locator(".board-column").count()) === 4, "all priority options plus unset")
@@ -751,9 +776,9 @@ async function scenarioBoard(page) {
 
   await page.getByLabel("排序字段").selectOption(due.id)
   await page.waitForTimeout(300)
-  check(await page.getByRole("button", { name: "一 上移" }).isDisabled() &&
-    await page.getByLabel("移动 一 到列").isDisabled(), "explicit sort disables manual moves")
+  check(await page.getByLabel("移动 一 到列").isDisabled(), "explicit sort disables cross-column moves")
   await page.getByRole("note").filter({ hasText: "显式排序下不可手动调整顺序" }).waitFor()
+  await assertBoardDragIgnored(page, project.id, items[0].id)
   await page.getByLabel("排序字段").selectOption("")
   await page.getByLabel("分组字段").selectOption(status.id)
   await waitFor(async () => (await page.locator(".board-column").count()) === 3, "back to status columns")
@@ -786,7 +811,8 @@ async function scenarioBoard(page) {
   await waitBoardCards(page, 4)
   check((await page.locator(`[data-group="${dev}"] .board-card`).evaluateAll(cards => cards.map(c => c.dataset.itemId))).includes(items[0].id),
     "cross-column move persists")
-  console.log("PASS 2D optional/unset columns, atomic conflict rollback, keyboard moves, explicit sort lock")
+  await assertBoardDragIgnored(page, project.id, items[0].id)
+  console.log("PASS 2D optional/unset columns, atomic conflict rollback, cross-column moves, no reorder controls, explicit sort lock")
 }
 
 async function scenarioRegression(page) {
@@ -2465,25 +2491,10 @@ async function scenarioP5FeedbackResponsive(page) {
   await page.emulateMedia({ reducedMotion: "no-preference" })
   await page.getByRole("button", { name: "关闭列设置" }).click()
 
-  // Drag and drop card to another status column, preserving atomic board move.
+  // Card/column drop events must not move items, including into an empty column.
   await openView(page, project.id, boardView.id)
-  await waitFor(async () => (await boardIds(page)).length === 2, "board loaded for drag test")
-  await page.evaluate(([sourceId, targetChoice]) => {
-    const source = document.querySelector(`.board-card[data-item-id="${sourceId}"]`)
-    const target = document.querySelector(`.board-column[data-group="${targetChoice}"]`)
-    if (!source || !target) throw new Error("drag nodes missing")
-    const data = new DataTransfer()
-    source.dispatchEvent(new DragEvent("dragstart", { bubbles: true, cancelable: true, dataTransfer: data }))
-    target.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: data }))
-    target.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: data }))
-    source.dispatchEvent(new DragEvent("dragend", { bubbles: true, cancelable: true, dataTransfer: data }))
-  }, [item2.id, dev])
-  await waitFor(async () => {
-    const fresh = await api("GET", `/${project.id}/items/${item2.id}`)
-    return fresh.values.some(v => v.fieldId === status.id && v.value === dev)
-  }, "drag and drop moves card atomically")
-  await waitFor(async () => (await page.locator(`[data-group="${dev}"] .board-card`).filter({ hasText: "拖动任务" }).count()) === 1,
-    "dragged card appears in target column")
+  await waitBoardCards(page, 2)
+  await assertBoardDragIgnored(page, project.id, item2.id)
 
   // Responsive checks at desktop and phone sizes in light and dark themes.
   const responsive = await createProject("响应式测试", ["Todo", "Dev"])

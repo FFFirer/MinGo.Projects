@@ -1,12 +1,8 @@
 import { For, Show, createSignal } from "solid-js"
-import { ArrowDown, ArrowUp, Eye, GripVertical, Plus, createElement } from "lucide"
+import { Eye, GripVertical, Plus, createElement } from "lucide"
 import { errorMessage, type Field, type Item, type Member, type Project, type QueryGroup, type ViewConfig } from "./api"
 import { displayFieldValue, fieldValue } from "./query"
 import { Spinner, isImeEvent } from "./ui"
-
-function dragItemId(e: DragEvent, fallback: string | null): string | null {
-  return e.dataTransfer?.getData("text/plain") || fallback
-}
 
 function BoardColumn(props: {
   project: Project
@@ -17,13 +13,8 @@ function BoardColumn(props: {
   members: Member[]
   explicitSort: boolean
   canWrite: boolean
-  draggingId: () => string | null
-  onDraggingChange: (id: string | null) => void
   onOpenDetail: (item: Item, trigger: HTMLElement) => void
-  onMoveWithin: (group: QueryGroup, item: Item, delta: number) => void
   onMoveToColumn: (item: Item, choiceId: string | null) => void
-  onDropOnColumn: (event: DragEvent, group: QueryGroup) => void
-  onDropOnCard: (event: DragEvent, group: QueryGroup, target: Item) => void
   onLoadMore: (choiceId: string | null) => void
   onCreateItem: (title: string, fieldId: string, choiceId: string | null) => Promise<void>
 }) {
@@ -87,9 +78,7 @@ function BoardColumn(props: {
       .map(field => ({ field, text: displayFieldValue(field, fieldValue(item, field.id), props.members) }))
   }
 
-  return <section class="board-column" role="listitem" data-group={props.group.choiceId ?? "unset"}
-    onDragOver={e => { if (!props.explicitSort) e.preventDefault() }}
-    onDrop={e => props.onDropOnColumn(e, props.group)}>
+  return <section class="board-column" role="listitem" data-group={props.group.choiceId ?? "unset"}>
     <header class="board-column-head">
       <span class="column-name">
         <i class={["color-dot", { unset: props.group.choiceId === null }]}
@@ -123,21 +112,8 @@ function BoardColumn(props: {
       </span>
     </header>
     <div class="board-cards">
-      {props.group.items.map((item, index) => <article class="board-card" data-item-id={item.id}
-        draggable={props.explicitSort ? "false" : "true"}
-        onDragStart={e => {
-          if (props.explicitSort) { e.preventDefault(); return }
-          props.onDraggingChange(item.id)
-          e.dataTransfer?.setData("text/plain", item.id)
-          if (e.dataTransfer) e.dataTransfer.effectAllowed = "move"
-        }}
-        onDragEnd={() => props.onDraggingChange(null)}
-        onDragOver={e => { if (!props.explicitSort) e.preventDefault() }}
-        onDrop={e => props.onDropOnCard(e, props.group, item)}>
+      {props.group.items.map(item => <article class="board-card" data-item-id={item.id}>
         <div class="board-card-head">
-          <Show when={!props.explicitSort}>
-            <span class="drag-handle" aria-hidden="true">{createElement(GripVertical)}</span>
-          </Show>
           <button type="button" class="title-button"
             onClick={e => props.onOpenDetail(item, e.currentTarget)}>{item.title}</button>
           <button type="button" class="icon-btn" aria-label={`打开 ${item.title} 详情`}
@@ -149,14 +125,6 @@ function BoardColumn(props: {
           </div>
         </Show>
         <div class="card-controls">
-          <button type="button" class="icon-btn" aria-label={`${item.title} 上移`}
-            title={props.explicitSort ? manualHint : "上移（F2 可用列菜单整理）"}
-            disabled={props.explicitSort || index === 0}
-            onClick={() => props.onMoveWithin(props.group, item, -1)}>{createElement(ArrowUp)}</button>
-          <button type="button" class="icon-btn" aria-label={`${item.title} 下移`}
-            title={props.explicitSort ? manualHint : "下移"}
-            disabled={props.explicitSort || index === props.group.items.length - 1}
-            onClick={() => props.onMoveWithin(props.group, item, 1)}>{createElement(ArrowDown)}</button>
           <select aria-label={`移动 ${item.title} 到列`} disabled={props.explicitSort}
             value={props.group.choiceId ?? ""}
             title={props.explicitSort ? manualHint : "移动到列"}
@@ -215,7 +183,6 @@ export function BoardView(props: {
   onReset: () => void
   hasActiveFilter: () => boolean
 }) {
-  const [draggingId, setDraggingId] = createSignal<string | null>(null)
   const groupField = () => props.project.fields.find(f => f.id === props.config.groupBy && f.type === "SingleSelect")
   const explicitSort = () => !!props.config.sortBy
   const manualHint = "显式排序下不可手动调整顺序"
@@ -225,51 +192,11 @@ export function BoardView(props: {
     return groupField()?.choices.find(c => c.id === group.choiceId)?.name ?? group.choiceId
   }
 
-  function moveWithin(group: QueryGroup, item: Item, delta: number) {
-    if (explicitSort()) return
-    const index = group.items.findIndex(x => x.id === item.id)
-    if (index < 0) return
-    const targetIndex = index + delta
-    if (targetIndex < 0 || targetIndex > group.items.length - 1) return
-    const without = group.items.filter(x => x.id !== item.id)
-    const afterId = without[targetIndex - 1]?.id ?? null
-    const beforeId = without[targetIndex]?.id ?? null
-    const field = groupField()
-    if (!field) return
-    props.onMove(item.id, field.id, group.choiceId, afterId, beforeId)
-  }
-
   function moveToColumn(item: Item, choiceId: string | null) {
     if (explicitSort()) return
     const field = groupField()
     if (!field) return
     props.onMove(item.id, field.id, choiceId, null, null)
-  }
-
-  function dropOnColumn(e: DragEvent, group: QueryGroup) {
-    if (explicitSort()) return
-    e.preventDefault(); e.stopPropagation()
-    const itemId = dragItemId(e, draggingId())
-    const field = groupField()
-    setDraggingId(null)
-    if (!itemId || !field) return
-    const without = group.items.filter(x => x.id !== itemId)
-    const afterId = without[without.length - 1]?.id ?? null
-    props.onMove(itemId, field.id, group.choiceId, afterId, null)
-  }
-
-  function dropOnCard(e: DragEvent, group: QueryGroup, target: Item) {
-    if (explicitSort()) return
-    e.preventDefault(); e.stopPropagation()
-    const itemId = dragItemId(e, draggingId())
-    const field = groupField()
-    setDraggingId(null)
-    if (!itemId || !field || itemId === target.id) return
-    const without = group.items.filter(x => x.id !== itemId)
-    const targetIndex = without.findIndex(x => x.id === target.id)
-    if (targetIndex < 0) return
-    const afterId = without[targetIndex - 1]?.id ?? null
-    props.onMove(itemId, field.id, group.choiceId, afterId, target.id)
   }
 
   return <div class="board-view">
@@ -299,13 +226,8 @@ export function BoardView(props: {
           members={props.members}
           explicitSort={explicitSort()}
           canWrite={props.canWrite}
-          draggingId={draggingId}
-          onDraggingChange={setDraggingId}
           onOpenDetail={props.onOpenDetail}
-          onMoveWithin={moveWithin}
           onMoveToColumn={moveToColumn}
-          onDropOnColumn={dropOnColumn}
-          onDropOnCard={dropOnCard}
           onLoadMore={props.onLoadMore}
           onCreateItem={props.onCreateItem} />}</For>
       </div>
