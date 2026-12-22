@@ -9,12 +9,11 @@ import { useAuth } from "./Auth"
 import { BoardView } from "./BoardView"
 import { DetailDrawer } from "./DetailDrawer"
 import { QuickCreateDialog } from "./QuickCreateDialog"
-import { AccountMenu } from "./TopNav"
-import { WorkspaceTopNav } from "./TopNav"
+import { AccountMenu, NavPage, TopNavBar, WorkspaceTopNav } from "./TopNav"
 import { TableView } from "./TableView"
 import { Toolbar } from "./Toolbar"
 import { ViewSettingsDialog } from "./ViewSettingsDialog"
-import { Logo, ConfirmDialog, ErrorState, Spinner } from "./ui"
+import { ConfirmDialog, ErrorState, Spinner } from "./ui"
 import {
   cloneConfig, normalizeConfig, queryFromConfig, replaceFieldEverywhere
 } from "./query"
@@ -137,16 +136,11 @@ export function HomePage() {
   }
 
   return <div class="home-page">
-    <header class="home-header">
-      <a class="nav-brand" href="/" aria-label="MinGo Projects 项目列表">
-        <Logo size={22} /><span class="nav-brand-text">MinGo Projects</span>
-      </a>
-      <div class="row-actions">
-        <button type="button" class="btn btn-primary" aria-label="新建项目"
-          onClick={openCreate}>{createElement(Plus)}新建项目</button>
-        <AccountMenu />
-      </div>
-    </header>
+    <TopNavBar trailing={<>
+      <button type="button" class="btn btn-primary" aria-label="新建项目"
+        onClick={openCreate}>{createElement(Plus)}新建项目</button>
+      <AccountMenu />
+    </>} />
     <main class="home-main">
       <div class="home-title">
         <div>
@@ -235,19 +229,19 @@ export function ProjectRedirectPage() {
     })()
   })
 
-  return <main class="simple-page">
+  return <NavPage>
     <Show when={loading()} fallback={
       <ErrorState title="无法打开项目" message={error()} backHref="/" backLabel="返回项目列表" />
     }>
       <div class="loading-panel"><Spinner label="正在打开项目" /><h1>正在打开项目</h1><p>正在加载项目视图…</p></div>
     </Show>
-  </main>
+  </NavPage>
 }
 
 export function NotFoundPage() {
-  return <main class="simple-page">
+  return <NavPage>
     <ErrorState title="页面不存在" message="链接可能已失效或输入有误，请返回项目列表。" backHref="/" backLabel="返回项目列表" />
-  </main>
+  </NavPage>
 }
 
 function RepairPanel(props: {
@@ -798,17 +792,20 @@ export function WorkspacePage() {
 
   return <div class="app-shell">
     <Show when={project() && currentView() && config()} fallback={
-      <main class="workspace">
-        <Show when={loading()} fallback={
-          <ErrorState title="无法打开视图" message={error() || "项目或视图不存在。"}
-            backHref="/" backLabel="返回项目列表"
-            retry={() => void loadRoute(`${params.projectId ?? ""}|${params.viewId ?? ""}`)} />
-        }>
-          <div class="loading-panel"><Spinner label="正在加载项目" /><h1>正在加载项目</h1><p>请稍候…</p></div>
-        </Show>
-      </main>
+      <>
+        <TopNavBar trailing={<AccountMenu />} />
+        <main class="workspace">
+          <Show when={loading()} fallback={
+            <ErrorState title="无法打开视图" message={error() || "项目或视图不存在。"}
+              backHref="/" backLabel="返回项目列表"
+              retry={() => void loadRoute(`${params.projectId ?? ""}|${params.viewId ?? ""}`)} />
+          }>
+            <div class="loading-panel"><Spinner label="正在加载项目" /><h1>正在加载项目</h1><p>请稍候…</p></div>
+          </Show>
+        </main>
+      </>
     }>
-      <header class="workspace-nav">
+      <div class="workspace-nav">
         <WorkspaceTopNav project={project()!} projects={projects()} views={views()} currentView={currentView()!}
           onNewItem={() => setQuickCreateOpen(true)} />
         <Toolbar project={project()!} currentView={currentView()!} config={config()!}
@@ -819,7 +816,7 @@ export function WorkspacePage() {
           onOpenProjectSettings={() => navigate(`/projects/${project()!.id}/settings/general`)}
           onOpenViewSettings={() => setViewSettingsOpen(true)}
           onCreateView={createView} />
-      </header>
+      </div>
       <main class="workspace">
         <h1 class="sr-only">{project()!.name}</h1>
         {errorBanner}

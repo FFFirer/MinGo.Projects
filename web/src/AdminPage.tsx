@@ -4,16 +4,18 @@ import { ArrowLeft, KeyRound, ShieldCheck, User as UserIcon, createElement } fro
 import { api, errorMessage, type AdminCapabilities, type Project } from "./api"
 import { useAuth } from "./Auth"
 import { SettingsLayout, type SettingsNavItem } from "./SettingsLayout"
+import { NavPage } from "./TopNav"
 import { ErrorState, Spinner } from "./ui"
 
 export function AdminPage() {
   const params = useParams()
   const auth = useAuth()
   const projectId = () => (params.projectId ? String(params.projectId) : "")
-  return <main class="simple-page legacy-admin-page">
-    <a class="link" href={projectId() ? `/projects/${projectId()}` : "/"}>
+  return <NavPage class="legacy-admin-page" extra={<>
+    <a class="link nav-return" href={projectId() ? `/projects/${projectId()}` : "/"}>
       {createElement(ArrowLeft)}{projectId() ? "返回项目" : "返回项目列表"}
     </a>
+  </>}>
     <h1>后台管理入口</h1>
     <p>原“后台管理”中的个人偏好与个人工具令牌已迁移到个人设置；系统管理仅对全局管理员开放。</p>
     <div class="legacy-links">
@@ -22,7 +24,7 @@ export function AdminPage() {
         <a class="btn" href="/settings/system/overview">{createElement(ShieldCheck)}系统管理</a>
       </Show>
     </div>
-  </main>
+  </NavPage>
 }
 
 export function SystemSettingsPage() {
@@ -64,16 +66,18 @@ export function SystemSettingsPage() {
   }
   const returnLabel = () => projects()[0] ? "返回项目" : "返回项目列表"
 
-  return <Show when={!loading()} fallback={<main class="simple-page"><div class="auth-loading" role="status">
-    <Spinner label="正在加载系统管理" /><span>正在加载系统管理…</span>
-  </div></main>}>
+  return <Show when={!loading()} fallback={<NavPage>
+    <div class="auth-loading" role="status">
+      <Spinner label="正在加载系统管理" /><span>正在加载系统管理…</span>
+    </div>
+  </NavPage>}>
     <Show when={!error() && capabilities()} fallback={
-      <main class="simple-page">
+      <NavPage>
         <ErrorState title="无权访问系统管理"
           message={error() && error() !== "forbidden" ? error() : "系统管理仅限全局管理员；当前账户没有可访问的系统分组。"}
           backHref="/" backLabel="返回项目列表"
           retry={error() !== "forbidden" ? () => void load() : undefined} />
-      </main>
+      </NavPage>
     }>
       <SettingsLayout title="系统管理" navLabel="系统管理导航" nav={nav()} active={active()}
         returnHref={returnHref()} returnLabel={returnLabel()}>

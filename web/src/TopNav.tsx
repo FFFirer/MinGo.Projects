@@ -11,6 +11,33 @@ function PopoverScrim(props: { onClose: () => void }) {
   return <div class="popover-scrim" onClick={() => props.onClose()} />
 }
 
+/**
+ * 全站统一的主导航条：所有页面复用同一结构与样式（48px 高、20px 左右内边距、
+ * 底部 1px 分隔线、左侧品牌、中部插槽、右侧操作区）。
+ */
+export function TopNavBar(props: {
+  children?: any
+  trailing?: any
+}) {
+  return <header class="nav-primary">
+    <a class="nav-brand" href="/" aria-label="MinGo Projects 项目列表">
+      <Logo size={22} />
+      <span class="nav-brand-text">MinGo Projects</span>
+    </a>
+    {props.children}
+    <div class="nav-spacer" />
+    <div class="nav-actions">{props.trailing}</div>
+  </header>
+}
+
+/** 简单内容页外壳：顶部统一导航 + 居中内容区。 */
+export function NavPage(props: { children: any; class?: string; extra?: any }) {
+  return <div class="page-shell">
+    <TopNavBar trailing={<>{props.extra}<AccountMenu /></>} />
+    <main class={["simple-page", props.class]}>{props.children}</main>
+  </div>
+}
+
 export function AccountMenu() {
   const auth = useAuth()
   const [open, setOpen] = createSignal(false)
@@ -176,11 +203,7 @@ export function WorkspaceTopNav(props: {
   currentView: SavedView
   onNewItem: () => void
 }) {
-  return <div class="nav-primary">
-    <a class="nav-brand" href="/" aria-label="MinGo Projects 项目列表">
-      <Logo size={22} />
-      <span class="nav-brand-text">MinGo</span>
-    </a>
+  return <TopNavBar trailing={<AccountMenu />}>
     <ProjectSwitcher projects={props.projects} current={props.project} />
     <button type="button" class="btn nav-new-btn" aria-label="新建工作项" title="新建工作项（仅标题）"
       onClick={() => props.onNewItem()}>{createElement(Plus)}<span class="nav-label">新建</span></button>
@@ -188,7 +211,5 @@ export function WorkspaceTopNav(props: {
       {createElement(Home)}<span class="nav-label">全部项目</span>
     </a>
     <ViewTabs projectId={props.project.id} views={props.views} currentView={props.currentView} />
-    <div class="nav-spacer" />
-    <AccountMenu />
-  </div>
+  </TopNavBar>
 }

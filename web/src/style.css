@@ -154,15 +154,19 @@ input:disabled, select:disabled, textarea:disabled { background: var(--surface-2
 .app-shell { display: flex; flex-direction: column; height: 100dvh; min-height: 0; overflow: hidden; }
 .workspace-nav { flex: none; background: var(--surface); border-bottom: 1px solid var(--line); position: relative; z-index: 40; }
 .nav-primary {
-  height: 48px; padding: 0 12px;
+  height: 48px; padding: 0 20px;
   display: flex; align-items: center; gap: 8px; min-width: 0;
   border-bottom: 1px solid var(--line);
   background: var(--surface);
+  flex: none;
 }
-.nav-secondary { min-height: 44px; height: 44px; padding: 0 12px; background: var(--surface); position: relative; }
-.nav-brand { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); flex: none; font-weight: 650; }
+.nav-secondary { min-height: 44px; height: 44px; padding: 0 20px; background: var(--surface); position: relative; }
+.nav-brand { display: inline-flex; align-items: center; gap: 7px; color: var(--ink); flex: none; font-weight: 650; }
 .nav-brand .brand-logo { color: var(--ink); }
 .nav-brand-text { letter-spacing: -.02em; }
+.nav-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+/* 导航条右侧的返回入口；设置页保留 .settings-return 作为稳定的回归锚点。 */
+.nav-return { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; }
 .nav-label { }
 .nav-new-btn, .nav-all-projects { padding: 0 9px; }
 .nav-spacer { flex: 1; min-width: 0; }
@@ -277,7 +281,6 @@ input:disabled, select:disabled, textarea:disabled { background: var(--surface-2
 
 /* Home */
 .home-page { min-height: 100dvh; display: flex; flex-direction: column; background: var(--bg-page); }
-.home-header { height: 56px; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 20px; border-bottom: 1px solid var(--line); background: var(--surface); }
 .home-main { width: 100%; max-width: 1200px; margin: 0 auto; padding: 28px 20px 48px; }
 .home-title h1 { font-size: 24px; letter-spacing: -.03em; margin-bottom: 4px; }
 .home-title p { color: var(--muted); }
@@ -311,13 +314,12 @@ input:disabled, select:disabled, textarea:disabled { background: var(--surface-2
 .simple-page { max-width: 680px; margin: 60px auto; padding: 0 20px; }
 .simple-page h1 { font-size: 24px; margin-bottom: 10px; }
 .simple-page p { margin-bottom: 16px; color: var(--muted); }
+.page-shell { min-height: 100dvh; display: flex; flex-direction: column; background: var(--bg-page); color: var(--ink); }
+.page-shell .simple-page { margin: 32px auto 48px; }
 .legacy-admin-page .legacy-links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
 
 /* Settings */
 .settings-page { min-height: 100dvh; background: var(--bg-page); color: var(--ink); }
-.settings-head { height: 52px; border-bottom: 1px solid var(--line); background: var(--surface); display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 20px; }
-.settings-brand { display: inline-flex; align-items: center; gap: 7px; font-weight: 650; }
-.settings-return { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; }
 .settings-shell { max-width: 1280px; margin: 0 auto; padding: 22px 20px 40px; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 24px; align-items: start; }
 .settings-mobile-bar { display: none; }
 .settings-sidebar { background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-card); padding: 12px 10px; position: sticky; top: 16px; width: 220px; }
@@ -590,9 +592,8 @@ summary { cursor: pointer; }
   .settings-shell { grid-template-columns: minmax(0, 1fr); padding: 14px 12px 32px; gap: 12px; }
   .settings-mobile-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .settings-sidebar { display: none; width: auto; position: static; }
-  .settings-sidebar.open { display: block; position: fixed; z-index: 65; top: 64px; left: 12px; right: 12px; width: auto; box-shadow: var(--shadow-pop); background: var(--surface); }
+  .settings-sidebar.open { display: block; position: fixed; z-index: 65; top: 60px; left: 12px; right: 12px; width: auto; box-shadow: var(--shadow-pop); background: var(--surface); }
   .settings-sidebar-close { display: inline-flex; }
-  .home-header { padding: 0 12px; }
   .home-main { padding: 20px 12px 36px; }
   .workspace { padding: 12px 12px 32px; }
 }
@@ -604,7 +605,6 @@ summary { cursor: pointer; }
   .nav-primary { gap: 4px; padding: 0 6px; }
   .nav-new-btn, .nav-all-projects { padding: 0 6px; }
   .project-switcher { max-width: 130px; }
-  .settings-head { padding: 0 12px; }
   .auth-card { min-width: 0; width: 100%; max-width: 360px; }
   .modal-backdrop { padding: 8px; }
   .modal-panel { max-height: 94dvh; }

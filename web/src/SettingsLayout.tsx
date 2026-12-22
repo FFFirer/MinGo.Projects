@@ -1,6 +1,6 @@
 import { For, Show, createSignal } from "solid-js"
 import { ArrowLeft, Menu, X, createElement } from "lucide"
-import { Logo } from "./ui"
+import { AccountMenu, TopNavBar } from "./TopNav"
 
 export type SettingsNavItem = { id: string; label: string; href: string; icon?: any }
 
@@ -15,10 +15,12 @@ export function SettingsLayout(props: {
 }) {
   const [navOpen, setNavOpen] = createSignal(false)
   return <div class="settings-page">
-    <header class="settings-head">
-      <a class="settings-brand" href="/" aria-label="MinGo Projects 项目列表"><Logo size={22} /><span>MinGo Projects</span></a>
-      <a class="link settings-return" href={props.returnHref}>{createElement(ArrowLeft)}{props.returnLabel}</a>
-    </header>
+    <TopNavBar trailing={<>
+      <a class="link nav-return settings-return" href={props.returnHref}>
+        {createElement(ArrowLeft)}{props.returnLabel}
+      </a>
+      <AccountMenu />
+    </>} />
     <div class="settings-shell">
       <div class="settings-mobile-bar">
         <button type="button" class="btn" aria-label="设置导航" aria-expanded={navOpen() ? "true" : "false"}
