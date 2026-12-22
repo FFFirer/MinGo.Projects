@@ -69,7 +69,7 @@ jobs:
             -v mingo-projects-ci:/data -e "ConnectionStrings__Projects=$database" \
             -e Auth__KeysPath=/data/keys mingo-projects:ci
           url=http://127.0.0.1:8080
-          curl -fsS --retry 15 --retry-connrefused --retry-delay 2 "$url/health"
+          curl -fsS --retry 15 --retry-all-errors --retry-delay 2 --connect-timeout 2 --max-time 5 "$url/health"
           curl -fsS "$url/" -o index.html
           curl -fsS "$url/admin" -o spa.html
           cmp index.html spa.html

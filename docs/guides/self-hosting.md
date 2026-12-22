@@ -75,7 +75,7 @@ PR、`main` 或 `master` 分支推送、`v*` 标签推送和手动运行都会�
 
 推送 `v*` 标签时，`publish` 作业使用 `GITHUB_TOKEN` 将通过容器检查的同一镜像推送到 `ghcr.io/<owner>/mingo-projects:<tag>`，例如 `ghcr.io/<owner>/mingo-projects:v1.2.3`。
 
-首个版本使用 `v0.1.0`，镜像地址为 `ghcr.io/fffirer/mingo-projects:v0.1.0`。版本构建依次通过 `verify`、`image`、`publish` 才可部署；手动运行 CI 只验证，不发布镜像。浏览器端到端回归仍按 README 在本地单独执行。
+首轮构建标签为 `v0.1.0`（容器启动检查失败，未发布），修复后的首个发布候选为 `v0.1.1`，镜像地址为 `ghcr.io/fffirer/mingo-projects:v0.1.1`。版本构建依次通过 `verify`、`image`、`publish` 才可部署；手动运行 CI 只验证，不发布镜像。浏览器端到端回归仍按 README 在本地单独执行。
 
 通过 Compose 部署已发布版本，先将 `<owner>` 替换为小写的 GitHub 用户名或组织名：
 
