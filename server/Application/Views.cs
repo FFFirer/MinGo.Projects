@@ -111,7 +111,7 @@ public partial class Workspace
         var sample = new WorkItem { Title = "" };
         try { SetValue(sample, field, value); }
         catch (Fault e) { throw new Fault(e.Code, 400, $"{path}.value"); }
-        if (field.Type == "MultiSelect" && sample.Values.Single().Selections.Count == 0)
+        if (field.Type == "MultiSelect" && sample.Values.SingleOrDefault() is not { Selections.Count: > 0 })
             throw new Fault("empty_selection", 400, $"{path}.value");
     }
 

@@ -7,3 +7,4 @@
 .vs/
 tests/e2e/artifacts/
 server/.keys/
+.artifacts/

@@ -221,7 +221,38 @@ try
     var repaired = await Api("PATCH", $"{pid}/views/{labelViewId}", new { config = repairedConfig });
     Check(repaired["issues"]!.AsArray().Count == 0 &&
         repaired["config"]!["filter"]!["fieldId"]!.ToString() == label2Id, "repair view");
-    Console.WriteLine("PASS 2A migration defaults, idempotent startup, copy, repair, isolation");
+
+    // Empty MultiSelect any/all filter values are rejected and never persisted.
+    var multi = await Api("POST", $"{pid}/fields/", new { key = "labels", name = "Labels", type = "MultiSelect", choices = new[] { "Alpha", "Beta" } });
+    var multiId = multi["id"]!.ToString();
+    var viewsBeforeEmpty = (await Api("GET", $"{pid}/views")).AsArray().Count;
+    var emptyAny = await Api("POST", $"{pid}/views", new
+    {
+        name = "Empty Multi",
+        config = new
+        {
+            schemaVersion = 1, layout = "table", search = "", archived = false,
+            filter = new { op = "any", fieldId = multiId, value = Array.Empty<string>() }
+        }
+    }, 400);
+    Check(emptyAny["code"]!.ToString() == "empty_selection" && emptyAny["path"]!.ToString() == "filter.value", "empty any selection code");
+    var viewsAfterEmpty = await Api("GET", $"{pid}/views");
+    Check(viewsAfterEmpty.AsArray().Count == viewsBeforeEmpty &&
+        viewsAfterEmpty.AsArray().All(v => v!["name"]!.ToString() != "Empty Multi"), "invalid view not saved");
+    var emptyAll = await Api("PATCH", $"{pid}/views/{labelViewId}", new
+    {
+        config = new
+        {
+            schemaVersion = 1, layout = "table", search = "", archived = false,
+            filter = new { op = "all", fieldId = multiId, value = Array.Empty<string>() },
+            columns = new[] { new { fieldId = label2Id, width = 160, visible = true } }
+        }
+    }, 400);
+    Check(emptyAll["code"]!.ToString() == "empty_selection" && emptyAll["path"]!.ToString() == "filter.value", "empty all selection code");
+    var notPatched = await Api("GET", $"{pid}/views/{labelViewId}");
+    Check(notPatched["config"]!["filter"]!["fieldId"]!.ToString() == label2Id &&
+        notPatched["config"]!["filter"]!["op"]!.ToString() == "eq", "invalid patch not saved");
+    Console.WriteLine("PASS 2A migration defaults, idempotent startup, copy, repair, isolation, empty selection rejection");
 
     // Moves: optional grouping includes empty and unset columns exactly once.
     var m = await Api("POST", "", new { name = "Moves", statuses = new[] { "Todo", "Dev", "Review", "Done" } }, 201);
