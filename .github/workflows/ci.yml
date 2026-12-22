@@ -13,6 +13,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -44,12 +45,15 @@ jobs:
         run: dotnet run --project tests/P4D
       - name: Build production frontend
         run: pnpm --dir web build
+      - name: Frontend unit tests
+        run: node tests/unit/p5.mjs
       - name: Smoke test
         run: pwsh ./tests/smoke.ps1
 
   image:
     needs: verify
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Build single image
@@ -89,6 +93,7 @@ jobs:
     needs: image
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       packages: write
     steps:

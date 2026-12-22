@@ -2,15 +2,17 @@ $ErrorActionPreference = 'Stop'
 $root = Resolve-Path "$PSScriptRoot/../server"
 dotnet build $root
 if ($LASTEXITCODE) { throw 'Build failed' }
-$db = Join-Path $env:TEMP "projects-$(New-Guid).db"
+$db = Join-Path ([System.IO.Path]::GetTempPath()) "projects-$(New-Guid).db"
 $port = Get-Random -Minimum 30000 -Maximum 49000
 $url = "http://127.0.0.1:$port"
 $api = "$url/api/projects"
+$processOptions = @{ PassThru = $true }
+if ($IsWindows) { $processOptions.WindowStyle = 'Hidden' }
 $proc = Start-Process dotnet -WorkingDirectory $root -ArgumentList @(
     'bin/Debug/net10.0/Projects.dll', '--environment', 'Development', '--urls', $url,
     '--ConnectionStrings:Projects', ('"Data Source=' + $db + '"'),
     '--Vite:Server:AutoRun=false', '--Logging:LogLevel:Warning'
-) -WindowStyle Hidden -PassThru
+) @processOptions
 try {
     for ($i = 0; $i -lt 80; $i++) {
         try { $null = Invoke-RestMethod "$url/api/auth/status"; break }
