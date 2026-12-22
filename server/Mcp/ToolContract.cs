@@ -80,13 +80,6 @@ public sealed class ToolContract(Workspace workspace, ToolRequestContext context
         Define<ArchiveItemRequest,ItemDto>("restore_item")
     ];
 
-    void RequireScope(Guid projectId, bool write)
-    {
-        if (!context.IsTokenRequest) return;
-        if (context.ProjectId != projectId) throw new Fault("project_not_found", 404);
-        if (write && context.Scope != "write") throw new Fault("forbidden", 403);
-    }
-
     static string Recovery(string code) => code switch
     {
         "invalid_option" or "field_not_found" or "field_disabled" or "invalid_field" or "invalid_group_field"
@@ -133,97 +126,62 @@ public sealed class ToolContract(Workspace workspace, ToolRequestContext context
             case "list_projects":
                 return await Invoke<EmptyRequest,ProjectList>(input, async _ =>
                 {
-                    var list = await workspace.List();
-                    if (context.IsTokenRequest) list = list.Where(p => p.Id == context.ProjectId).ToArray();
-                    return new ProjectList(list);
+                    // 令牌等同于签发账户：项目范围由当前成员资格决定，不再按令牌过滤。
+                    return new ProjectList(await workspace.List());
                 });
             case "discover_fields":
                 return await Invoke<DiscoveryRequest,FieldDiscovery>(input, async r =>
                 {
-                    RequireScope(r.ProjectId, false);
                     var project = await workspace.Detail(r.ProjectId);
                     var role = await workspace.RequireProjectRole(r.ProjectId, "Viewer");
-                    var canWrite = (!context.IsTokenRequest || context.Scope == "write")
-                        && role is "Owner" or "Editor" && project.ArchivedAt == null;
+                    var canWrite = (role is "Owner" or "Editor") && project.ArchivedAt == null;
                     return new FieldDiscovery(project.Fields, canWrite ? WriteOperations : ReadOperations);
                 });
             case "query_items":
                 return await Invoke<QueryRequest,QueryResult>(input, r =>
-                {
-                    RequireScope(r.ProjectId, false);
-                    return workspace.Query(r.ProjectId, r.Query ?? throw new Fault("invalid_query"));
-                });
+                    workspace.Query(r.ProjectId, r.Query ?? throw new Fault("invalid_query")));
             case "create_item":
                 return await Invoke<CreateRequest,ItemDto>(input, r =>
-                {
-                    RequireScope(r.ProjectId, true);
-                    return workspace.CreateItem(r.ProjectId, new NewItem(r.Title, r.Body));
-                });
+                    workspace.CreateItem(r.ProjectId, new NewItem(r.Title, r.Body)));
             case "set_field":
                 return await Invoke<SetRequest,ItemDto>(input, r =>
-                {
-                    RequireScope(r.ProjectId, true);
-                    return workspace.Set(r.ProjectId, r.ItemId, r.FieldId, Workspace.Tag(r.Version),
-                        r.Value.ValueKind == JsonValueKind.Null ? null : r.Value);
-                });
+                    workspace.Set(r.ProjectId, r.ItemId, r.FieldId, Workspace.Tag(r.Version),
+                        r.Value.ValueKind == JsonValueKind.Null ? null : r.Value));
             case "list_members":
                 return await Invoke<MemberListRequest,MemberList>(input, async r =>
                 {
-                    RequireScope(r.ProjectId, false);
                     var members = await workspace.ListMembers(r.ProjectId);
                     var userId = context.UserId ?? workspace.CurrentUserId ?? throw new Fault("unauthorized", 401);
                     return new MemberList(members, userId);
                 });
             case "get_item":
                 return await Invoke<ItemRequest,ItemDto>(input, r =>
-                {
-                    RequireScope(r.ProjectId, false);
-                    return workspace.GetItem(r.ProjectId, r.ItemId);
-                });
+                    workspace.GetItem(r.ProjectId, r.ItemId));
             case "edit_item":
                 return await Invoke<EditItemRequest,ItemDto>(input, r =>
                 {
-                    RequireScope(r.ProjectId, true);
                     var patch = new ItemPatch(r.Title, r.Body) { ParentId = r.ParentId };
                     return workspace.EditItem(r.ProjectId, r.ItemId, Workspace.Tag(r.Version), patch);
                 });
             case "move_item":
                 return await Invoke<MoveItemRequest,ItemDto>(input, r =>
-                {
-                    RequireScope(r.ProjectId, true);
-                    return workspace.Move(r.ProjectId, r.ItemId, Workspace.Tag(r.Version),
-                        new MoveRequest(r.FieldId, r.ChoiceId, r.AfterId, r.BeforeId));
-                });
+                    workspace.Move(r.ProjectId, r.ItemId, Workspace.Tag(r.Version),
+                        new MoveRequest(r.FieldId, r.ChoiceId, r.AfterId, r.BeforeId)));
             case "list_comments":
                 return await Invoke<ItemRequest,CommentDto[]>(input, r =>
-                {
-                    RequireScope(r.ProjectId, false);
-                    return workspace.ListComments(r.ProjectId, r.ItemId);
-                });
+                    workspace.ListComments(r.ProjectId, r.ItemId));
             case "add_comment":
                 return await Invoke<AddCommentRequest,CommentDto>(input, r =>
-                {
-                    RequireScope(r.ProjectId, true);
-                    return workspace.AddComment(r.ProjectId, r.ItemId, new NewComment(r.Body));
-                });
+                    workspace.AddComment(r.ProjectId, r.ItemId, new NewComment(r.Body)));
             case "list_activities":
                 return await Invoke<ItemRequest,ActivityDto[]>(input, r =>
-                {
-                    RequireScope(r.ProjectId, false);
-                    return workspace.ListActivities(r.ProjectId, r.ItemId);
-                });
+                    workspace.ListActivities(r.ProjectId, r.ItemId));
             case "archive_item":
                 return await Invoke<ArchiveItemRequest,ItemDto>(input, r =>
-                {
-                    RequireScope(r.ProjectId, true);
-                    return workspace.ArchiveItem(r.ProjectId, r.ItemId, Workspace.Tag(r.Version), true);
-                });
+                    workspace.ArchiveItem(r.ProjectId, r.ItemId, Workspace.Tag(r.Version), true));
             case "restore_item":
                 return await Invoke<ArchiveItemRequest,ItemDto>(input, r =>
-                {
-                    RequireScope(r.ProjectId, true);
-                    return workspace.ArchiveItem(r.ProjectId, r.ItemId, Workspace.Tag(r.Version), false);
-                });
+                    workspace.ArchiveItem(r.ProjectId, r.ItemId, Workspace.Tag(r.Version), false));
             default:
                 throw new Fault("unknown_tool");
         }
@@ -245,7 +203,8 @@ public sealed class ToolContract(Workspace workspace, ToolRequestContext context
     async Task AuditCall(string name, JsonElement input, string code, bool success)
     {
         if (!context.IsTokenRequest) return;
-        var projectId = context.ProjectId ?? RequestedProjectId(input);
+        // 令牌不再绑定项目：审计记录本次调用实际访问的项目。
+        var projectId = RequestedProjectId(input);
         await audit.Record(context.UserId, context.TokenId, projectId, name, context.Source, code, success);
     }
 

@@ -25,7 +25,7 @@
 ## 发现与操作边界
 
 - 不预设英文状态名或固定选项 ID；先调用 `discover_fields`，再使用返回的字段 ID、选项 ID 与当前 `version`。
-- 1F 阶段活动项目的 `operations` 为 `["query_items", "create_item", "set_field"]`，归档项目只允许 `["query_items"]`。4A 后同一 `discover_fields` 会按令牌范围、当前角色与项目状态返回完整可读/可写工具集合；只读、降权或归档项目只声明可读操作，详见 [Agent 与 CLI 接入使用说明](agent-access.md)。
+- 1F 阶段活动项目的 `operations` 为 `["query_items", "create_item", "set_field"]`，归档项目只允许 `["query_items"]`。4A 后同一 `discover_fields` 会按签发账户当前的成员资格、角色与项目状态返回完整可读/可写工具集合；Viewer、降权或归档项目只声明可读操作，详见 [Agent 与 CLI 接入使用说明](agent-access.md)。
 - 不同项目的状态字段、选项 ID 相互隔离，发现结果取自各自项目。
 
 ## 错误与恢复提示

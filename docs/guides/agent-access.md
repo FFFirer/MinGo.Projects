@@ -1,6 +1,6 @@
 # Agent 与 CLI 接入使用说明
 
-对应变更 [4A Agent 与 CLI](../../openspec/changes/p4a-agent-access/proposal.md)、需求 R12。P4A 把已有 Workspace 工作项操作开放给受控的外部调用方，提供项目限定的个人工具令牌、真实 MCP Streamable HTTP 入口、CLI 与调用审计。
+对应变更 [4A Agent 与 CLI](../../openspec/changes/p4a-agent-access/proposal.md)、需求 R12。P4A 把已有 Workspace 工作项操作开放给受控的外部调用方，提供继承签发账户权限的个人工具令牌、真实 MCP Streamable HTTP 入口、CLI 与调用审计。
 
 Agent 在何处运行、如何选择下一步、如何执行或判断交付均由外部决定。本仓库不包含 Agent 账户、运行时、会话、调度、工作流编排或交付模型；所有工具只调用现有工作项用例，权限、版本、活动与实时通知语义与浏览器 API 一致。
 
@@ -10,13 +10,13 @@ Agent 在何处运行、如何选择下一步、如何执行或判断交付均�
 
 | 方法与路径 | 说明 |
 | --- | --- |
-| `GET /api/tokens?projectId={id}` | 列出当前账户的个人令牌（含已撤销）；传入 `projectId` 时按项目过滤并校验当前成员资格。不返回明文或摘要。 |
-| `POST /api/tokens` | 请求体 `{ "projectId": "{id}", "scope": "read" \| "write", "name": "可选名称" }`。`scope` 省略时默认 `read`；返回 `201`，其中 `token` 明文只在本次响应出现。 |
-| `DELETE /api/tokens/{id}` | 撤销当前账户的令牌；重复撤销保持幂等。返回包含 `revokedAt` 的令牌信息。 |
+| `GET /api/tokens` | 列出当前账户的个人工具令牌（含已撤销），每项为 `{ id, name, prefix, createdAt, revokedAt }`。无查询参数，无项目或范围字段，也不返回明文或摘要。 |
+| `POST /api/tokens` | 请求体 `{ "name": "可选名称" }`（名称可省略）。返回 `201` 与 `{ id, name, prefix, createdAt, token }`，其中 `token` 明文只在本次响应出现。 |
+| `DELETE /api/tokens/{id}` | 撤销当前账户的令牌；重复撤销保持幂等。返回 `{ id, name, prefix, createdAt, revokedAt }`。 |
 
-项目成员可签发个人令牌，默认只读。读写范围表示权限上限，只有活跃项目的 Editor 或 Owner 能用它写入。实际可执行权限始终取“令牌范围 ∩ 当前成员角色 ∩ 项目状态 ∩ 已开放工具”的交集，因此 Viewer即使持有 `write` 令牌也不能写入。项目归档后仍可用只读能力读取，但所有写入都会被拒绝。
+任何已登录账户都可签发个人令牌。令牌绑定签发账户，不携带项目或范围限定，其有效权限等同于签发账户自身的当前权限，并在每次调用时按账户当前的成员资格、角色与项目状态重新判定：账户是成员的项目都可读；账户为活跃项目 Owner 或 Editor 时可写；项目归档后仍可读取，但写入会被拒绝。账户属于多个项目时，同一个令牌可到达全部这些项目；仅 Viewer 账户的令牌只能读取。成员被移除或角色降低后，下一次调用立即生效。
 
-令牌明文格式为 `mgt_<令牌 ID>_<随机密钥>`，响应中的 `prefix` 仅显示 `mgt_` 加令牌 ID 前缀。持久化只保存明文的 SHA-256 摘要（`ToolTokens.TokenHash`）与令牌 ID、账户、项目、范围、名称、签发/撤销时间；数据库中不存在可用明文。浏览器“后台管理”中的“个人工具令牌”区域提供签发、一次性明文展示和撤销。
+令牌明文格式为 `mgt_<令牌 ID>_<随机密钥>`，响应中的 `prefix` 仅显示 `mgt_` 加令牌 ID 前缀。持久化只保存明文的 SHA-256 摘要（`ToolTokens.TokenHash`）与令牌 ID、账户、名称、签发与撤销时间；不保存项目或范围，数据库中不存在可用明文。浏览器“后台管理”中的“个人工具令牌”区域提供签发、一次性明文展示和撤销，签发表单不再选择项目或范围。
 
 ## MCP Streamable HTTP
 
@@ -33,7 +33,7 @@ Agent 在何处运行、如何选择下一步、如何执行或判断交付均�
 协议行为：
 
 - `initialize` 返回 `protocolVersion`、`capabilities.tools` 与 `serverInfo`；`notifications/initialized` 返回 `202` 空响应；`ping` 返回 `{}`。
-- `tools/list` 按当前权限返回工具。活跃项目的读写权限可见 14 个，只读权限可见 7 个，移除成员后仅保留 `list_projects`。每个工具含 `description`、`inputSchema` 与 `outputSchema`。
+- `tools/list` 按当前账户在全部项目中的成员资格与角色返回工具：`list_projects` 始终可见；账户是至少一个项目的成员时再可见 `discover_fields` 与 5 个只读操作（连同 `list_projects` 共 7 个）；账户在至少一个活跃项目中为 Owner 或 Editor 时可见全部 14 个工具（含写操作）；被移出所有项目后仅保留 `list_projects`。每个工具含 `description`、`inputSchema` 与 `outputSchema`。
 - `tools/call` 的 `params` 为 `{ "name": "<工具名>", "arguments": { ... } }`。成功与业务失败都在 MCP `result` 中返回：`content[0].text` 是 `{ "result": ..., "error": ... }` 的 JSON，`structuredContent` 是同一对象，业务失败时 `isError: true`。未知工具或参数结构错误使用 JSON-RPC 错误 `-32602`。
 - 支持 JSON-RPC batch（每个请求独立处理；全为通知时返回 `202`）。
 - `GET /mcp`、`DELETE /mcp`、`PUT /mcp`、`PATCH /mcp` 返回 `405 method_not_allowed`（无服务器推送会话）。
@@ -72,8 +72,8 @@ Invoke-RestMethod $url -Method Post -Headers $headers -RequestBody $init -Conten
 
 | 工具 | 输入 | 输出与行为 |
 | --- | --- | --- |
-| `list_projects` | `{}` | `{ projects }`：仅当前令牌项目、当前仍为成员且未归档的项目。 |
-| `discover_fields` | `{ projectId }` | `{ fields, operations }`：项目字段、选项与当前有效操作；同时校验令牌/角色/归档。 |
+| `list_projects` | `{}` | `{ projects }`：当前账户仍为成员且未归档的项目，与浏览器项目列表一致。 |
+| `discover_fields` | `{ projectId }` | `{ fields, operations }`：项目字段、选项与当前有效操作；同时校验当前账户的成员资格、角色与项目归档状态。 |
 | `list_members` | `{ projectId }` | `{ members, currentUserId }`：成员及当前账户 ID，供填写 User 字段。 |
 | `query_items` | `{ projectId, query: ItemQuery }` | `QueryResult`：搜索、筛选、排序、分组、归档范围与游标分页，与浏览器 `POST .../items/query` 一致。 |
 | `get_item` | `{ projectId, itemId }` | `ItemDto`：正文、字段值、父项与版本。 |
@@ -92,7 +92,7 @@ Invoke-RestMethod $url -Method Post -Headers $headers -RequestBody $init -Conten
 - 可读集合：`query_items`、`get_item`、`list_members`、`list_comments`、`list_activities`。
 - 可写集合：可读集合并追加 `create_item`、`edit_item`、`set_field`、`move_item`、`add_comment`、`archive_item`、`restore_item`。
 
-只读令牌、当前角色降为 Viewer、或项目已归档时只返回可读集合；直接调用写工具分别返回 `forbidden`（403 语义）或 `project_archived`（409 语义）。成员被移除后，项目列表不再包含该项目，直接访问项目资源返回与不存在项目相同的 `project_not_found`。
+当前账户在该项目的角色为 Viewer、或项目已归档时只返回可读集合；直接调用写工具分别返回 `forbidden`（403 语义）或 `project_archived`（409 语义）。权限在每次调用时按账户当前成员资格与角色判定，不存在独立的令牌权限范围；仅 Viewer 账户的令牌只能读取。成员被移除后，项目列表不再包含该项目，直接访问项目资源返回与不存在项目相同的 `project_not_found`。
 
 ### 错误与恢复提示
 
@@ -100,7 +100,7 @@ Invoke-RestMethod $url -Method Post -Headers $headers -RequestBody $init -Conten
 | --- | --- | --- |
 | `invalid_option`、`field_not_found`、`field_disabled`、`invalid_field`、`invalid_group_field` | `discover_fields` | 选项已移除、字段停用或字段不可写；重新发现再提交。 |
 | `version_conflict`、`version_required`、`stale_neighbors` | `query_items` | 工作项或看板顺序已变化；重新读取最新版本，不覆盖已有修改。 |
-| 其他校验、权限、范围、归档或输入错误 | `correct_input` | 按 `code` / `path` 修正；例如 `forbidden`、`project_not_found`、`project_archived`、`item_archived`、`status_required`、`parent_cycle`。 |
+| 其他校验、权限、归档或输入错误 | `correct_input` | 按 `code` / `path` 修正；例如 `forbidden`、`project_not_found`、`project_archived`、`item_archived`、`status_required`、`parent_cycle`。 |
 
 评论与工作项修改是独立调用：评论成功后若后续状态更新因旧版本冲突，已发布评论仍保留。评论、创建等调用超时后应先查询核实再重试，避免重复写入。缺少负责人字段或评审选项时，调用方仍可查询与评论；系统不会自动创建字段或流程记录。
 
@@ -164,7 +164,7 @@ node cli/mingo.mjs restore_item --project $project --item $item --version 6 --js
 
 ## 调用审计与日志
 
-外部工具调用记录在 `ToolInvocations` 表：`Id`、`UserId`、`TokenId`、`ProjectId`（令牌适用项目）、`Tool`、`Source`、`Result`（`ok` 或错误码）、`Success`、`CreatedAt`。成功、权限拒绝、范围拒绝、版本冲突、失效选项与已撤销令牌尝试都会留下可追踪记录；MCP 的 `initialize`/`tools/list` 本身不属于工作项工具调用，不产生业务审计行。
+外部工具调用记录在 `ToolInvocations` 表：`Id`、`UserId`、`TokenId`、`ProjectId`（本次调用实际访问的项目，由调用参数推导，无项目参数时为空）、`Tool`、`Source`、`Result`（`ok` 或错误码）、`Success`、`CreatedAt`。成功、权限拒绝、版本冲突、失效选项与已撤销令牌尝试都会留下可追踪记录；MCP 的 `initialize`/`tools/list` 本身不属于工作项工具调用，不产生业务审计行。
 
 - `Source` 来自 `X-Mingo-Source`（CLI 默认 `mingo-cli`），仅用于排查。
 - 审计和日志只含主体/令牌/项目标识、工具名、声明来源、结果与时间；不记录令牌明文、摘要、请求头凭据、完整业务参数、评论正文、标题或正文内容。
@@ -182,7 +182,7 @@ LIMIT 50;
 
 ## 迁移、备份与恢复
 
-`P4AgentAccess` 迁移只新增 `ToolTokens` 与 `ToolInvocations` 表及索引，不修改已有工作项、字段、评论与活动结构。
+`P4AgentAccess` 迁移只新增 `ToolTokens` 与 `ToolInvocations` 表及索引，不修改已有工作项、字段、评论与活动结构。后续 `UserEquivalentTokens` 迁移删除 `ToolTokens.ProjectId` 与 `ToolTokens.Scope` 列及项目外键：已有令牌保持有效，成为等同于签发账户自身权限的账户级令牌，不再绑定项目或范围。
 
 ```powershell
 # 先备份，再在副本验证迁移；生产使用独立迁移步骤
@@ -197,5 +197,5 @@ dotnet Projects.dll --restore /data/backups/before-p4a.db /restore/projects.db
 
 - 令牌是个人凭据：仅在签发时展示一次明文；撤销立即生效；泄露或不再使用时及时撤销并重新签发。
 - 生产环境请通过 HTTPS 反向代理提供服务；不要把令牌放进 URL、命令行参数或日志。
-- 只读默认范围适合查询；仅在需要修改工作项时签发读写令牌。
+- 令牌继承签发账户的当前权限，可访问该账户所属的全部项目，并在其 Owner 或 Editor 的活跃项目中可写；因此须将其视同账户本人的凭据：仅在账户自身权限就是预期上限时签发，泄露或不再使用时及时撤销。
 - 本功能不创建 Agent 任务、不执行代码、不保存对话历史，也不改变外部运行结果与工作项状态的映射规则。

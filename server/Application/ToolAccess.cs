@@ -7,18 +7,14 @@ using MinGo.Projects.Infrastructure;
 
 namespace MinGo.Projects.Application;
 
-public record NewToolTokenRequest(Guid ProjectId, string? Scope, string? Name);
-public record ToolTokenDto(Guid Id, Guid ProjectId, string ProjectName, string Scope, string Name,
-    string Prefix, DateTime CreatedAt, DateTime? RevokedAt);
-public record IssuedToolTokenDto(Guid Id, Guid ProjectId, string ProjectName, string Scope, string Name,
-    string Prefix, DateTime CreatedAt, string Token);
+public record NewToolTokenRequest(string? Name);
+public record ToolTokenDto(Guid Id, string Name, string Prefix, DateTime CreatedAt, DateTime? RevokedAt);
+public record IssuedToolTokenDto(Guid Id, string Name, string Prefix, DateTime CreatedAt, string Token);
 
 public sealed class ToolRequestContext
 {
     public Guid? TokenId { get; set; }
     public Guid? UserId { get; set; }
-    public Guid? ProjectId { get; set; }
-    public string Scope { get; set; } = "read";
     public string? Source { get; set; }
     public bool IsTokenRequest => TokenId != null;
 }
@@ -55,42 +51,28 @@ public partial class Workspace
 
     static string TokenPrefix(Guid id) => "mgt_" + id.ToString("N")[..8];
 
-    static string NormalizeTokenScope(string? raw)
-    {
-        var scope = raw?.Trim().ToLowerInvariant();
-        if (string.IsNullOrEmpty(scope)) return "read";
-        return scope is "read" or "write" ? scope : throw new Fault("invalid_scope");
-    }
+    const string DefaultTokenName = "个人工具令牌";
 
-    static string NormalizeTokenName(string? raw, string projectName, string scope)
+    static string NormalizeTokenName(string? raw)
     {
         var value = raw?.Trim();
-        if (string.IsNullOrEmpty(value))
-            value = $"{projectName} {scope}";
+        if (string.IsNullOrEmpty(value)) value = DefaultTokenName;
         if (value.Length > MaxTokenName) value = value[..MaxTokenName];
         return value;
     }
 
-    public async Task<ToolTokenDto[]> ListToolTokens(Guid? projectId = null)
+    public async Task<ToolTokenDto[]> ListToolTokens()
     {
         if (current.UserId is not Guid userId) throw new Fault("unauthorized", 401);
-        if (projectId is Guid pid) await RequireProjectRole(pid, "Viewer");
-        var query = db.ToolTokens.AsNoTracking().Where(t => t.UserId == userId);
-        if (projectId is Guid filter) query = query.Where(t => t.ProjectId == filter);
-        var rows = await query
-            .Join(db.Projects, t => t.ProjectId, p => p.Id, (t, p) => new { Token = t, ProjectName = p.Name })
-            .OrderByDescending(x => x.Token.CreatedAt).ThenBy(x => x.Token.Id)
+        var rows = await db.ToolTokens.AsNoTracking().Where(t => t.UserId == userId)
+            .OrderByDescending(t => t.CreatedAt).ThenBy(t => t.Id)
             .ToListAsync();
-        return rows.Select(x => new ToolTokenDto(x.Token.Id, x.Token.ProjectId, x.ProjectName,
-            x.Token.Scope, x.Token.Name, TokenPrefix(x.Token.Id), x.Token.CreatedAt, x.Token.RevokedAt)).ToArray();
+        return rows.Select(t => new ToolTokenDto(t.Id, t.Name, TokenPrefix(t.Id), t.CreatedAt, t.RevokedAt)).ToArray();
     }
 
     public async Task<IssuedToolTokenDto> IssueToolToken(NewToolTokenRequest input)
     {
         if (current.UserId is not Guid userId) throw new Fault("unauthorized", 401);
-        var scope = NormalizeTokenScope(input.Scope);
-        await RequireProjectRole(input.ProjectId, "Viewer");
-        var project = await db.Projects.AsNoTracking().SingleAsync(p => p.Id == input.ProjectId);
         var id = Guid.NewGuid();
         var createdAt = DateTime.UtcNow;
         var raw = $"mgt_{id:N}_{WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32))}";
@@ -98,16 +80,13 @@ public partial class Workspace
         {
             Id = id,
             UserId = userId,
-            ProjectId = project.Id,
-            Scope = scope,
-            Name = NormalizeTokenName(input.Name, project.Name, scope),
+            Name = NormalizeTokenName(input.Name),
             TokenHash = HashToolToken(raw),
             CreatedAt = createdAt
         };
         db.ToolTokens.Add(token);
         await db.SaveChangesAsync();
-        return new IssuedToolTokenDto(token.Id, project.Id, project.Name, scope, token.Name,
-            TokenPrefix(token.Id), token.CreatedAt, raw);
+        return new IssuedToolTokenDto(token.Id, token.Name, TokenPrefix(token.Id), token.CreatedAt, raw);
     }
 
     public async Task<ToolTokenDto> RevokeToolToken(Guid id)
@@ -120,9 +99,6 @@ public partial class Workspace
             token.RevokedAt = DateTime.UtcNow;
             await db.SaveChangesAsync();
         }
-        var projectName = await db.Projects.AsNoTracking()
-            .Where(p => p.Id == token.ProjectId).Select(p => p.Name).SingleOrDefaultAsync() ?? "";
-        return new ToolTokenDto(token.Id, token.ProjectId, projectName, token.Scope, token.Name,
-            TokenPrefix(token.Id), token.CreatedAt, token.RevokedAt);
+        return new ToolTokenDto(token.Id, token.Name, TokenPrefix(token.Id), token.CreatedAt, token.RevokedAt);
     }
 }

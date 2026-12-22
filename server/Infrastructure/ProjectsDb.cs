@@ -67,8 +67,6 @@ public class ProjectsDb(DbContextOptions<ProjectsDb> options) : DbContext(option
         model.Entity<ToolToken>().HasIndex(t => new { t.UserId, t.CreatedAt });
         model.Entity<ToolToken>().HasOne<AppUser>().WithMany()
             .HasForeignKey(t => t.UserId).OnDelete(DeleteBehavior.Cascade);
-        model.Entity<ToolToken>().HasOne<Project>().WithMany()
-            .HasForeignKey(t => t.ProjectId).OnDelete(DeleteBehavior.Cascade);
         model.Entity<ToolInvocation>().HasIndex(i => new { i.UserId, i.CreatedAt });
         model.Entity<ToolInvocation>().HasIndex(i => new { i.TokenId, i.CreatedAt });
         model.Entity<ToolInvocation>().HasIndex(i => new { i.ProjectId, i.CreatedAt });

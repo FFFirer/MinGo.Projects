@@ -112,7 +112,7 @@ public static class McpEndpoint
         var token = check.Token!;
         if (check.Status == ToolTokenStatus.Revoked)
         {
-            await audit.Record(token.UserId, token.Id, token.ProjectId,
+            await audit.Record(token.UserId, token.Id, observedProject,
                 observedTool ?? "(mcp)", source, "token_revoked", false);
             await Unauthorized(ctx, "token_revoked", "invalid_token");
             return;
@@ -122,7 +122,7 @@ public static class McpEndpoint
         var account = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == token.UserId);
         if (account == null)
         {
-            await audit.Record(token.UserId, token.Id, token.ProjectId,
+            await audit.Record(token.UserId, token.Id, observedProject,
                 observedTool ?? "(mcp)", source, "unauthorized", false);
             await Unauthorized(ctx, "unauthorized");
             return;
@@ -132,8 +132,6 @@ public static class McpEndpoint
         current.DisplayName = account.DisplayName;
         access.TokenId = token.Id;
         access.UserId = token.UserId;
-        access.ProjectId = token.ProjectId;
-        access.Scope = token.Scope;
         access.Source = source;
 
         var versionHeader = ctx.Request.Headers["MCP-Protocol-Version"].ToString().Trim();
@@ -215,7 +213,7 @@ public static class McpEndpoint
                                 ["version"] = "1.0.0"
                             },
                             ["instructions"] =
-                                "Use a project-scoped read or write tool token. Call discover_fields first and use the returned field, choice and member IDs with current versions."
+                                "Use a personal tool token that carries the issuing account's own project permissions. Call discover_fields first and use the returned field, choice and member IDs with current versions."
                         };
                         return RpcResultNode(id, result);
                     }
@@ -224,18 +222,18 @@ public static class McpEndpoint
                     case "tools/list":
                     {
                         var allowed = new HashSet<string>(StringComparer.Ordinal) { "list_projects" };
-                        if (access.ProjectId is Guid projectId && access.UserId is Guid userId)
+                        if (access.UserId is Guid userId)
                         {
-                            var membership = await db.ProjectMembers.AsNoTracking()
-                                .Where(m => m.ProjectId == projectId && m.UserId == userId)
+                            // 令牌权限等同签发账户：按该账户在所有项目的成员资格与角色判定可见工具。
+                            var memberships = await db.ProjectMembers.AsNoTracking()
+                                .Where(m => m.UserId == userId)
                                 .Join(db.Projects.AsNoTracking(), m => m.ProjectId, p => p.Id,
                                     (m, p) => new { m.Role, p.ArchivedAt })
-                                .SingleOrDefaultAsync();
-                            if (membership != null)
+                                .ToListAsync();
+                            if (memberships.Count > 0)
                             {
                                 allowed.Add("discover_fields");
-                                var canWrite = access.Scope == "write" &&
-                                    membership.Role is "Owner" or "Editor" && membership.ArchivedAt == null;
+                                var canWrite = memberships.Any(m => (m.Role is "Owner" or "Editor") && m.ArchivedAt == null);
                                 foreach (var operation in canWrite
                                     ? ToolContract.WriteOperations : ToolContract.ReadOperations)
                                     allowed.Add(operation);
@@ -275,11 +273,7 @@ public static class McpEndpoint
                         }
                         if (!ToolContract.Tools.Any(t => t.Name == name))
                         {
-                            Guid? requestedProject = null;
-                            if (arguments.TryGetProperty("projectId", out var pid) &&
-                                pid.ValueKind == JsonValueKind.String && pid.TryGetGuid(out var projectGuid))
-                                requestedProject = projectGuid;
-                            await audit.Record(access.UserId, access.TokenId, access.ProjectId,
+                            await audit.Record(access.UserId, access.TokenId, observedProject,
                                 name, source, "unknown_tool", false);
                             return RpcErrorNode(id, -32602, "Unknown tool", "unknown_tool");
                         }

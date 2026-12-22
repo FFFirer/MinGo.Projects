@@ -312,15 +312,15 @@ async function scenarioTable(page) {
 
   await page.getByRole("link", { name: "后台管理" }).click()
   await page.getByLabel("令牌名称").fill("E2E")
-  check(await page.getByLabel("所属项目").inputValue() === project.id, "token targets current project")
-  check(await page.getByLabel("令牌范围").inputValue() === "read", "tokens default to read-only")
+  check(await page.getByLabel("所属项目").count() === 0 && await page.getByLabel("令牌范围").count() === 0,
+    "token form no longer selects project or scope")
   await page.getByRole("button", { name: "签发工具令牌" }).click()
   await page.getByRole("button", { name: "我已保存" }).click()
   await page.reload()
   await page.getByRole("button", { name: "撤销令牌 E2E" }).click()
   await page.locator("[data-token-id]").filter({ hasText: "已撤销" }).waitFor()
   check(await page.getByText("仅显示一次", { exact: false }).count() === 0, "token secret not redisplayed")
-  console.log("PASS 4A issue, dismiss, reopen and revoke a personal token")
+  console.log("PASS 4A issue, dismiss, reopen and revoke a personal token (user-equivalent)")
   await page.getByRole("link", { name: "返回项目" }).click()
   await page.getByRole("button", { name: "项目设置" }).click()
   await page.getByLabel("新字段名称").fill("估算")

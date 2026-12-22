@@ -397,14 +397,7 @@ namespace MinGo.Projects.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid>("ProjectId")
-                        .HasColumnType("TEXT");
-
                     b.Property<DateTime?>("RevokedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Scope")
-                        .IsRequired()
                         .HasColumnType("TEXT");
 
                     b.Property<string>("TokenHash")
@@ -415,8 +408,6 @@ namespace MinGo.Projects.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
-
-                    b.HasIndex("ProjectId");
 
                     b.HasIndex("TokenHash")
                         .IsUnique();
@@ -601,12 +592,6 @@ namespace MinGo.Projects.Migrations
 
             modelBuilder.Entity("MinGo.Projects.Domain.ToolToken", b =>
                 {
-                    b.HasOne("MinGo.Projects.Domain.Project", null)
-                        .WithMany()
-                        .HasForeignKey("ProjectId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
                     b.HasOne("MinGo.Projects.Domain.AppUser", null)
                         .WithMany()
                         .HasForeignKey("UserId")

@@ -178,7 +178,7 @@ public static class ProjectsHost
             TypedResults.Created("/api/users", await w.CreateUser(input)));
 
         var tokens = app.MapGroup("/api/tokens");
-        tokens.MapGet("/", (Guid? projectId, Workspace w) => w.ListToolTokens(projectId));
+        tokens.MapGet("/", (Workspace w) => w.ListToolTokens());
         tokens.MapPost("/", async (NewToolTokenRequest input, Workspace w) =>
         {
             var issued = await w.IssueToolToken(input);

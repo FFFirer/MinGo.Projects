@@ -2,6 +2,8 @@
 
 [路线图](roadmap.md) · [产品设计](../design/product.md)
 
+[P5 前端功能提案索引与实施计划](p5-ui.md) 收录 19 项 P0 核心改造和 14 项 P1 增强功能，逐项列出依赖、设计、规格和验收任务。所有涉及 Web 的变更（含架构改进及后续恢复的 P4）遵循 [P5 联调与验收约定](p5-ui.md#跨提案联调)。已归档材料记录交付时行为，目标行为按对应增量规格切换。
+
 P1–P3 的 15 个工作包已归档，现行规格见 [OpenSpec 规格库](../../openspec/specs/)。4A 实现与验证已完成（见 [验证记录](../quality/p4a-verification.md)），其余 P4 提案暂缓实施。
 
 | 工作包与提案 | 需求 | 前置 | 设计与验收 |
@@ -25,5 +27,18 @@ P1–P3 的 15 个工作包已归档，现行规格见 [OpenSpec 规格库](../.
 | [4B 外部事件](../../openspec/changes/p4b-external-events/proposal.md) | R12 扩展 | 3B、3D | [设计](../../openspec/changes/p4b-external-events/design.md) · [规格](../../openspec/changes/p4b-external-events/specs/external-events/spec.md) · [任务](../../openspec/changes/p4b-external-events/tasks.md) |
 | [4C 日期路线图](../../openspec/changes/p4c-timeline-view/proposal.md) | R04、R05 扩展 | 2A、2B、2C | [设计](../../openspec/changes/p4c-timeline-view/design.md) · [规格](../../openspec/changes/p4c-timeline-view/specs/timeline-view/spec.md) · [任务](../../openspec/changes/p4c-timeline-view/tasks.md) |
 | [4D 可选能力评估](../../openspec/changes/p4d-extension-evaluation/proposal.md) | R01、R03、R04、R05 扩展 | 收集反馈 | [设计](../../openspec/changes/p4d-extension-evaluation/design.md) · [规格](../../openspec/changes/p4d-extension-evaluation/specs/extension-evaluation/spec.md) · [任务](../../openspec/changes/p4d-extension-evaluation/tasks.md) |
+
+## 架构改进提案
+
+六项变更直接切换到目标契约，服务端、Web、CLI、MCP、测试及文档同步更新。保留业务数据迁移，删除历史路由、旧格式解析和临时转发层。
+
+六项均沿用账户等权的个人工具令牌，暂不引入 Workspace 实体。建议先建立接口回归基线，再分模块实施。幂等与 Outbox 可独立交付，合并时验证同一事务内只产生一次业务副作用。P4B 可复用 Outbox。
+
+- [状态语义分类](../../openspec/changes/add-status-category/proposal.md) · [设计](../../openspec/changes/add-status-category/design.md) · [规格](../../openspec/changes/add-status-category/specs/status-category/spec.md) · [任务](../../openspec/changes/add-status-category/tasks.md)
+- [视图独立排序](../../openspec/changes/isolate-view-order/proposal.md) · [设计](../../openspec/changes/isolate-view-order/design.md) · [规格](../../openspec/changes/isolate-view-order/specs/view-order/spec.md) · [任务](../../openspec/changes/isolate-view-order/tasks.md)
+- [写入幂等](../../openspec/changes/add-write-idempotency/proposal.md) · [设计](../../openspec/changes/add-write-idempotency/design.md) · [规格](../../openspec/changes/add-write-idempotency/specs/write-idempotency/spec.md) · [任务](../../openspec/changes/add-write-idempotency/tasks.md)
+- [事务性 Outbox](../../openspec/changes/add-transactional-outbox/proposal.md) · [设计](../../openspec/changes/add-transactional-outbox/design.md) · [规格](../../openspec/changes/add-transactional-outbox/specs/transactional-outbox/spec.md) · [任务](../../openspec/changes/add-transactional-outbox/tasks.md)
+- [API 版本与错误契约](../../openspec/changes/version-api-errors/proposal.md) · [设计](../../openspec/changes/version-api-errors/design.md) · [规格](../../openspec/changes/version-api-errors/specs/api-contract-v1/spec.md) · [任务](../../openspec/changes/version-api-errors/tasks.md)
+- [应用服务模块化](../../openspec/changes/modularize-application/proposal.md) · [设计](../../openspec/changes/modularize-application/design.md) · [规格](../../openspec/changes/modularize-application/specs/application-modules/spec.md) · [任务](../../openspec/changes/modularize-application/tasks.md)
 
 在仓库根目录执行 `openspec validate --all --strict` 校验现行规格及待定提案。执行 `openspec list` 查看未归档变更。

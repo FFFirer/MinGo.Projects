@@ -132,10 +132,9 @@ public class ProjectView
 public class ToolToken
 {
     public Guid Id { get; init; } = Guid.NewGuid();
+    /// <summary>签发账户。令牌不绑定项目与读写范围，权限等同于该账户的当前成员资格。</summary>
     public Guid UserId { get; init; }
-    public Guid ProjectId { get; init; }
     public string Name { get; set; } = "";
-    public string Scope { get; set; } = "read";
     /// <summary>SHA-256 digest of the issued plaintext token. Plaintext is never persisted.</summary>
     public string TokenHash { get; init; } = "";
     public DateTime CreatedAt { get; init; } = DateTime.UtcNow;

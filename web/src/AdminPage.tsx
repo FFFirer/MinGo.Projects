@@ -1,7 +1,7 @@
 import { createSignal, onSettled, Show } from "solid-js"
 import { useParams } from "@solidjs/router"
 import { ArrowLeft, Plus, Trash2, createElement } from "lucide"
-import { api, errorMessage, type Project, type ToolToken } from "./api"
+import { api, errorMessage, type ToolToken } from "./api"
 import { useAuth } from "./Auth"
 import { applyLayout, readLayout, type Layout } from "./layout"
 
@@ -9,16 +9,7 @@ export function AdminPage() {
   const params = useParams()
   const userId = useAuth().user()!.id
   const [layout, setLayout] = createSignal(readLayout(userId))
-  const [projects, setProjects] = createSignal<Project[]>([])
-  const [selected, setSelected] = createSignal("")
   const [error, setError] = createSignal("")
-  onSettled(() => {
-    void Promise.all([api.listProjects(), api.listProjects(true)]).then(([active, archived]) => {
-      const list = [...active, ...archived]
-      setProjects(list)
-      setSelected(list.find(p => p.id === params.projectId)?.id ?? list[0]?.id ?? "")
-    }).catch(e => setError(errorMessage(e)))
-  })
 
   function change(next: Layout) {
     setLayout(next)
@@ -45,28 +36,20 @@ export function AdminPage() {
     </section>
     <section class="settings-section">
       <h3>个人工具令牌</h3>
-      <Show when={projects().length} fallback={<p class="hint">暂无可用项目</p>}>
-        <label class="field-label">所属项目
-          <select value={selected()} onChange={e => setSelected(e.currentTarget.value)}>
-            {projects().map(p => <option value={p.id}>{p.name}{p.archivedAt ? "（已归档）" : ""}</option>)}
-          </select>
-        </label>
-        <Show keyed when={selected()}>{id => <TokenPanel projectId={id} />}</Show>
-      </Show>
+      <TokenPanel />
     </section>
   </main>
 }
 
-function TokenPanel(props: { projectId: string }) {
+function TokenPanel() {
   const [error, setError] = createSignal("")
   const [busy, setBusy] = createSignal(false)
   const [tokens, setTokens] = createSignal<ToolToken[]>([])
   const [tokenName, setTokenName] = createSignal("")
-  const [tokenScope, setTokenScope] = createSignal<"read" | "write">("read")
   const [issuedToken, setIssuedToken] = createSignal("")
 
   async function refreshTokens() {
-    try { setTokens(await api.listTokens(props.projectId)) }
+    try { setTokens(await api.listTokens()) }
     catch (e) { setError(errorMessage(e)) }
   }
 
@@ -74,7 +57,7 @@ function TokenPanel(props: { projectId: string }) {
     setError("")
     setBusy(true)
     try {
-      const issued = await api.createToken(props.projectId, tokenScope(), tokenName().trim())
+      const issued = await api.createToken(tokenName().trim())
       setIssuedToken(issued.token)
       setTokenName("")
       await refreshTokens()
@@ -93,15 +76,10 @@ function TokenPanel(props: { projectId: string }) {
   onSettled(() => { void refreshTokens() })
   return <>
     {error() && <p role="alert" class="banner-error">{error()}</p>}
-      <p class="hint">令牌仅限当前项目，默认只读；明文只在签发时展示一次。外部 Agent 通过 <code>/mcp</code> 使用令牌。</p>
+      <p class="hint">令牌绑定当前账户，拥有该账户自身的权限；明文只在签发时展示一次。外部 Agent 通过 <code>/mcp</code> 使用令牌。</p>
       <div class="row-actions">
         <input class="grow" aria-label="令牌名称" placeholder="例如：交付机器人"
           value={tokenName()} onInput={e => setTokenName(e.currentTarget.value)} />
-        <select aria-label="令牌范围" value={tokenScope()}
-          onChange={e => setTokenScope(e.currentTarget.value as "read" | "write")}>
-          <option value="read">只读</option>
-          <option value="write">读写</option>
-        </select>
         <button type="button" class="btn btn-primary" aria-label="签发工具令牌"
           disabled={busy()} onClick={() => void createToken()}>
           {createElement(Plus)}签发令牌
@@ -116,7 +94,7 @@ function TokenPanel(props: { projectId: string }) {
       <div class="member-list">
         {tokens().map(token => <div class="member-row" data-token-id={token.id}>
           <span class="grow">
-            {token.name} <small>{token.prefix}… · {token.scope === "write" ? "读写" : "只读"}{token.revokedAt ? " · 已撤销" : ""}</small>
+            {token.name} <small>{token.prefix}…{token.revokedAt ? " · 已撤销" : ""}</small>
           </span>
           <Show when={!token.revokedAt}>
             <button type="button" class="icon-btn" aria-label={`撤销令牌 ${token.name}`}

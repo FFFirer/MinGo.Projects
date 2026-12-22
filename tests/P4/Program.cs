@@ -52,7 +52,12 @@ try
             await old.Fields.CountAsync() == 1 && await old.ToolTokens.CountAsync() == 0 &&
             await old.ToolInvocations.CountAsync() == 0, "old database migration preserves data and adds tool tables");
         var applied = (await old.Database.GetAppliedMigrationsAsync()).ToList();
-        Check(applied.Contains("20261220083330_P4AgentAccess"), "4A migration recorded");
+        Check(applied.Contains("20261220083330_P4AgentAccess") &&
+            applied.Any(m => m.EndsWith("UserEquivalentTokens")), "4A migration recorded");
+        var tokenColumns = await old.Database.SqlQueryRaw<string>(
+            "SELECT name AS Value FROM pragma_table_info('ToolTokens')").ToListAsync();
+        Check(!tokenColumns.Contains("ProjectId") && !tokenColumns.Contains("Scope") &&
+            tokenColumns.Contains("UserId"), "token storage drops project and scope columns");
     }
     await using (var empty = new ProjectsDb(new DbContextOptionsBuilder<ProjectsDb>()
         .UseSqlite($"Data Source={Path.Combine(folder.FullName, "empty.db")};Pooling=false").Options))
@@ -126,58 +131,63 @@ try
     await Login(outsiderHttp, baseUrl, "outsider", "secret");
     using var mcp = new HttpClient();
 
-    // Token management.
-    var readToken = await Api(editorHttp, baseUrl, "POST", "/api/tokens", new { projectId = devId }, 201);
-    var readTokenId = Guid.Parse(readToken["id"]!.ToString());
-    var readSecret = readToken["token"]!.ToString();
-    Check(readSecret.StartsWith("mgt_", StringComparison.Ordinal) && readToken["scope"]!.ToString() == "read" &&
-        readToken["name"]!.ToString() == "Dev read", "default read token issued with plaintext once");
-    var writeToken = await Api(editorHttp, baseUrl, "POST", "/api/tokens",
-        new { projectId = devId, scope = "write", name = "p4 editor write" }, 201);
-    var writeTokenId = Guid.Parse(writeToken["id"]!.ToString());
-    var writeSecret = writeToken["token"]!.ToString();
-    Check(writeToken["scope"]!.ToString() == "write" && writeToken["prefix"]!.ToString()!.StartsWith("mgt_"),
-        "write token issued");
-    var contentWriteToken = await Api(editorHttp, baseUrl, "POST", "/api/tokens",
-        new { projectId = contentId, scope = "write", name = "p4 content write" }, 201);
-    var contentSecret = contentWriteToken["token"]!.ToString();
-    var viewerReadToken = await Api(viewerHttp, baseUrl, "POST", "/api/tokens",
-        new { projectId = devId, name = "viewer read" }, 201);
-    var viewerSecret = viewerReadToken["token"]!.ToString();
-    var viewerWriteToken = await Api(viewerHttp, baseUrl, "POST", "/api/tokens",
-        new { projectId = devId, scope = "write", name = "viewer write" }, 201);
-    var viewerWriteSecret = viewerWriteToken["token"]!.ToString();
-    Check(viewerWriteToken["scope"]!.ToString() == "write", "any member can issue project-scoped token; role intersection still applies");
-    var viewerDenied = await CallTool(mcp, baseUrl, viewerWriteSecret, "create_item",
+    // Token management: a token binds to the issuing account, with no project or read/write scope.
+    var editorToken = await Api(editorHttp, baseUrl, "POST", "/api/tokens", new { }, 201);
+    var editorTokenId = Guid.Parse(editorToken["id"]!.ToString());
+    var editorSecret = editorToken["token"]!.ToString();
+    Check(editorSecret.StartsWith("mgt_", StringComparison.Ordinal) &&
+        editorToken["name"]!.ToString() == "个人工具令牌" &&
+        editorToken["scope"] == null && editorToken["projectId"] == null && editorToken["projectName"] == null &&
+        editorToken["prefix"]!.ToString()!.StartsWith("mgt_", StringComparison.Ordinal),
+        "account token issued without project or scope and with plaintext once");
+    var editorAltToken = await Api(editorHttp, baseUrl, "POST", "/api/tokens",
+        new { name = "p4 editor alt" }, 201);
+    var editorAltTokenId = Guid.Parse(editorAltToken["id"]!.ToString());
+    var editorAltSecret = editorAltToken["token"]!.ToString();
+    Check(editorAltToken["name"]!.ToString() == "p4 editor alt" && editorAltSecret != editorSecret,
+        "named token keeps its name and stays distinct");
+    var viewerToken = await Api(viewerHttp, baseUrl, "POST", "/api/tokens",
+        new { name = "p4 viewer token" }, 201);
+    var viewerTokenId = Guid.Parse(viewerToken["id"]!.ToString());
+    var viewerSecret = viewerToken["token"]!.ToString();
+    var outsiderToken = await Api(outsiderHttp, baseUrl, "POST", "/api/tokens",
+        new { name = "p4 outsider token" }, 201);
+    var outsiderSecret = outsiderToken["token"]!.ToString();
+    Check(viewerToken["id"] != null && outsiderToken["id"] != null,
+        "any signed-in account can issue an account-scoped token");
+    var viewerDenied = await CallTool(mcp, baseUrl, viewerSecret, "create_item",
         new Dictionary<string, object?> { ["projectId"] = devId, ["title"] = "viewer token denied" }, "p4-mcp-client");
-    Check(viewerDenied["error"]!["code"]!.ToString() == "forbidden", "Viewer write-scoped token still denied by role");
-    await Api(outsiderHttp, baseUrl, "POST", "/api/tokens", new { projectId = devId }, 404);
-    var listedTokens = await Api(editorHttp, baseUrl, "GET", "/api/tokens?projectId=" + devId);
+    Check(viewerDenied["error"]!["code"]!.ToString() == "forbidden", "Viewer token denied by account role");
+    var outsiderList = RequireOk(await CallTool(mcp, baseUrl, outsiderSecret, "list_projects",
+        new Dictionary<string, object?>(), "p4-mcp-client"), "outsider list");
+    Check(outsiderList["projects"]!.AsArray().Count == 0, "token of an account without membership reaches no project");
+    var listedTokens = await Api(editorHttp, baseUrl, "GET", "/api/tokens");
     Check(listedTokens.AsArray().Count == 2 && listedTokens.AsArray().All(t => t!["token"] == null) &&
-        !listedTokens.ToJsonString().Contains(readSecret) && !listedTokens.ToJsonString().Contains(writeSecret),
-        "token list never exposes plaintext");
+        listedTokens.AsArray().All(t => t!["scope"] == null && t!["projectId"] == null) &&
+        !listedTokens.ToJsonString().Contains(editorSecret) && !listedTokens.ToJsonString().Contains(editorAltSecret),
+        "token list never exposes plaintext and carries no project or scope");
     await using (var inspect = new ProjectsDb(dbOptions))
     {
-        var storedRead = await inspect.ToolTokens.AsNoTracking().SingleAsync(t => t.Id == readTokenId);
-        Check(storedRead.TokenHash == Hash(readSecret) && storedRead.TokenHash != readSecret &&
-            storedRead.Scope == "read" && storedRead.UserId == editorId && storedRead.ProjectId == devId &&
-            storedRead.TokenHash != writeSecret, "only token digest persisted");
+        var storedEditor = await inspect.ToolTokens.AsNoTracking().SingleAsync(t => t.Id == editorTokenId);
+        Check(storedEditor.TokenHash == Hash(editorSecret) && storedEditor.TokenHash != editorSecret &&
+            storedEditor.UserId == editorId && storedEditor.TokenHash != editorAltSecret,
+            "only token digest persisted");
         var rawMatches = await inspect.Database.SqlQueryRaw<int>(
             "SELECT COUNT(*) AS Value FROM ToolTokens WHERE TokenHash = {0} OR TokenHash = {1} OR Name = {0}",
-            readSecret, writeSecret).SingleAsync();
+            editorSecret, editorAltSecret).SingleAsync();
         Check(rawMatches == 0, "plaintext not stored in token table");
     }
     var anonymousRaw = await Raw(Client(baseUrl), baseUrl + "/api/tokens", HttpMethod.Get, null, []);
     Check(anonymousRaw.Status == 401, "token management requires browser session");
     var tokenOnApi = await Raw(editorHttp, baseUrl + $"/api/projects/{devId}/members", HttpMethod.Get, null,
-        [("Authorization", "Bearer " + writeSecret)]);
+        [("Authorization", "Bearer " + editorSecret)]);
     Check(tokenOnApi.Status == 401 && tokenOnApi.Text.Contains("token_not_allowed"),
         "tool token rejected by browser API even with valid cookie");
     var tokenOnApiAnon = await Raw(Client(baseUrl), baseUrl + $"/api/projects/{devId}/items", HttpMethod.Post,
-        new { title = "forbidden" }, [("Authorization", "Bearer " + writeSecret)]);
+        new { title = "forbidden" }, [("Authorization", "Bearer " + editorSecret)]);
     Check(tokenOnApiAnon.Status == 401 && tokenOnApiAnon.Text.Contains("token_not_allowed"),
         "token cannot call browser endpoints without cookie");
-    passed.Add("PASS 1.1/1.2 token issue, default read, one-time plaintext, digest-only storage, revoke-ready management, browser isolation");
+    passed.Add("PASS 1.1/1.2 account-scoped token issue, one-time plaintext, digest-only storage, revoke-ready management, browser isolation");
 
     // MCP Streamable HTTP transport and protocol checks.
     var mcpGet = await Raw(mcp, baseUrl + "/mcp", HttpMethod.Get, null, []);
@@ -202,31 +212,36 @@ try
             ["clientInfo"] = new JsonObject { ["name"] = "p4-test", ["version"] = "1.0" }
         }
     };
-    var initReply = await McpPost(mcp, baseUrl, writeSecret, initBody, "p4-mcp-client");
+    var initReply = await McpPost(mcp, baseUrl, editorSecret, initBody, "p4-mcp-client");
     Check(initReply.Status == 200 && initReply.Text.Contains("\"protocolVersion\":\"2025-06-18\"") &&
         initReply.Text.Contains("\"tools\""), "MCP initialize");
     var initJson = JsonNode.Parse(initReply.Text)!;
     var negotiated = initJson["result"]!["protocolVersion"]!.ToString();
-    var notified = await McpPost(mcp, baseUrl, writeSecret,
+    var notified = await McpPost(mcp, baseUrl, editorSecret,
         new JsonObject { ["jsonrpc"] = "2.0", ["method"] = "notifications/initialized" }, "p4-mcp-client", negotiated);
     Check(notified.Status == 202 && notified.Text.Length == 0, "MCP initialized notification accepted");
-    var ping = await McpPost(mcp, baseUrl, writeSecret,
+    var ping = await McpPost(mcp, baseUrl, editorSecret,
         new JsonObject { ["jsonrpc"] = "2.0", ["id"] = 2, ["method"] = "ping" }, "p4-mcp-client", negotiated);
     Check(ping.Status == 200 && JsonNode.Parse(ping.Text)!["result"] is JsonObject, "MCP ping");
-    var toolsList = await McpPost(mcp, baseUrl, writeSecret,
+    var toolsList = await McpPost(mcp, baseUrl, editorSecret,
         new JsonObject { ["jsonrpc"] = "2.0", ["id"] = 3, ["method"] = "tools/list" }, "p4-mcp-client", negotiated);
     var toolsNode = JsonNode.Parse(toolsList.Text)!["result"]!["tools"]!.AsArray();
     var listRequest = new { jsonrpc = "2.0", id = 4, method = "tools/list" };
     var readList = await Raw(mcp, baseUrl + "/mcp", HttpMethod.Post, listRequest,
-        [("Authorization", "Bearer " + readSecret), ("Origin", new Uri(baseUrl).GetLeftPart(UriPartial.Authority))]);
+        [("Authorization", "Bearer " + viewerSecret), ("Origin", new Uri(baseUrl).GetLeftPart(UriPartial.Authority))]);
     var readNames = JsonNode.Parse(readList.Text)!["result"]!["tools"]!.AsArray()
         .Select(t => t!["name"]!.ToString()).ToHashSet();
     Check(readNames.SetEquals(["list_projects", "discover_fields", "list_members", "query_items",
-        "get_item", "list_comments", "list_activities"]), "read token only advertises read tools");
+        "get_item", "list_comments", "list_activities"]), "Viewer account token only advertises read tools");
+    var outsiderToolList = await Raw(mcp, baseUrl + "/mcp", HttpMethod.Post, listRequest,
+        [("Authorization", "Bearer " + outsiderSecret)]);
+    var outsiderNames = JsonNode.Parse(outsiderToolList.Text)!["result"]!["tools"]!.AsArray()
+        .Select(t => t!["name"]!.ToString()).ToHashSet();
+    Check(outsiderNames.SetEquals(["list_projects"]), "token without membership advertises no project tool");
     var otherOrigin = await Raw(mcp, baseUrl + "/mcp", HttpMethod.Post, listRequest,
-        [("Authorization", "Bearer " + writeSecret), ("Origin", "https://other.example")]);
+        [("Authorization", "Bearer " + editorSecret), ("Origin", "https://other.example")]);
     Check(otherOrigin.Status == 403, "MCP refuses cross-origin browser requests");
-    await CallTool(mcp, baseUrl, readSecret, "list_projects", new Dictionary<string, object?>(), readSecret);
+    await CallTool(mcp, baseUrl, viewerSecret, "list_projects", new Dictionary<string, object?>(), viewerSecret);
     var expectedTools = new[]
     {
         "list_projects", "discover_fields", "query_items", "create_item", "set_field", "list_members",
@@ -240,15 +255,15 @@ try
     var editSchema = toolsNode.Single(t => t!["name"]!.ToString() == "edit_item")!["inputSchema"]!;
     Check(editSchema["properties"]!["parentId"] != null, "edit_item schema exposes parentId");
     var invalidJson = await Raw(mcp, baseUrl + "/mcp", HttpMethod.Post, null,
-        [("Authorization", "Bearer " + writeSecret), ("Content-Type", "application/json")], "{");
+        [("Authorization", "Bearer " + editorSecret), ("Content-Type", "application/json")], "{");
     Check(invalidJson.Status == 400 && invalidJson.Text.Contains("-32700"), "MCP parse error");
-    var badVersion = await McpPost(mcp, baseUrl, writeSecret,
+    var badVersion = await McpPost(mcp, baseUrl, editorSecret,
         new JsonObject { ["jsonrpc"] = "2.0", ["id"] = 4, ["method"] = "ping" }, "p4-mcp-client", "1999-01-01");
     Check(badVersion.Status == 400, "MCP rejects unsupported protocol version header");
-    var badMethod = await McpPost(mcp, baseUrl, writeSecret,
+    var badMethod = await McpPost(mcp, baseUrl, editorSecret,
         new JsonObject { ["jsonrpc"] = "2.0", ["id"] = 5, ["method"] = "missing/method" }, "p4-mcp-client", negotiated);
     Check(badMethod.Status == 200 && badMethod.Text.Contains("-32601"), "MCP method not found");
-    var badArgs = await McpPost(mcp, baseUrl, writeSecret,
+    var badArgs = await McpPost(mcp, baseUrl, editorSecret,
         new JsonObject
         {
             ["jsonrpc"] = "2.0", ["id"] = 6, ["method"] = "tools/call",
@@ -257,37 +272,54 @@ try
     Check(badArgs.Status == 200 && badArgs.Text.Contains("-32602"), "MCP invalid params rejected");
     passed.Add("PASS 1.2 real MCP Streamable HTTP protocol, bearer-only auth, tool discovery and error handling");
 
-    // Discovery and permissions: read-only, cross-project, role, archive.
-    var list = await CallTool(mcp, baseUrl, readSecret, "list_projects", new Dictionary<string, object?>(), "p4-mcp-client");
-    var listedProjects = RequireOk(list, "read list_projects")["projects"]!.AsArray();
-    Check(listedProjects.Count == 1 && listedProjects[0]!["id"]!.ToString() == devId.ToString(), "token project filtering on list_projects");
-    var discoveredRead = RequireOk(await CallTool(mcp, baseUrl, readSecret, "discover_fields",
+    // Discovery and permissions: the token mirrors the issuing account's own reach.
+    var list = await CallTool(mcp, baseUrl, editorSecret, "list_projects", new Dictionary<string, object?>(), "p4-mcp-client");
+    var listedProjects = RequireOk(list, "editor list_projects")["projects"]!.AsArray()
+        .Select(p => p!["id"]!.ToString()).ToHashSet();
+    Check(listedProjects.SetEquals(new[] { devId.ToString(), contentId.ToString() }),
+        "token lists every project the account can access");
+    var viewerProjects = RequireOk(await CallTool(mcp, baseUrl, viewerSecret, "list_projects",
+        new Dictionary<string, object?>(), "p4-mcp-client"), "viewer list_projects")["projects"]!.AsArray();
+    Check(viewerProjects.Count == 1 && viewerProjects[0]!["id"]!.ToString() == devId.ToString(),
+        "token list follows the account membership");
+    var discoveredRead = RequireOk(await CallTool(mcp, baseUrl, viewerSecret, "discover_fields",
         new Dictionary<string, object?> { ["projectId"] = devId }, "p4-mcp-client"), "read discover_fields");
     var browserDev = await Api(ownerHttp, baseUrl, "GET", $"/api/projects/{devId}");
     Check(JsonNode.DeepEquals(discoveredRead["fields"], browserDev["fields"]), "discover_fields matches browser fields");
     Check(discoveredRead["operations"]!.AsArray().Select(x => x!.ToString()).OrderBy(x => x)
         .SequenceEqual(new[] { "get_item", "list_activities", "list_comments", "list_members", "query_items" }),
-        "read token discover only declares read operations");
-    var outOfScope = await CallTool(mcp, baseUrl, readSecret, "discover_fields",
+        "Viewer account discover only declares read operations");
+    var editorContent = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "discover_fields",
+        new Dictionary<string, object?> { ["projectId"] = contentId }, "p4-mcp-client"), "editor content discover");
+    Check(editorContent["operations"]!.AsArray().Any(x => x!.ToString() == "create_item"),
+        "token reaches every project the account can write");
+    var outOfScope = await CallTool(mcp, baseUrl, viewerSecret, "discover_fields",
         new Dictionary<string, object?> { ["projectId"] = contentId }, "p4-mcp-client");
-    var missingProject = await CallTool(mcp, baseUrl, readSecret, "discover_fields",
+    var missingProject = await CallTool(mcp, baseUrl, viewerSecret, "discover_fields",
         new Dictionary<string, object?> { ["projectId"] = Guid.NewGuid() }, "p4-mcp-client");
     Check(JsonNode.DeepEquals(outOfScope, missingProject) && outOfScope["error"]!["code"]!.ToString() == "project_not_found",
-        "out-of-scope project indistinguishable from missing project");
-    var queryOutOfScope = await CallTool(mcp, baseUrl, readSecret, "query_items",
+        "non-member project indistinguishable from missing project");
+    var queryOutOfScope = await CallTool(mcp, baseUrl, viewerSecret, "query_items",
         new Dictionary<string, object?> { ["projectId"] = contentId, ["query"] = new Dictionary<string, object?>() }, "p4-mcp-client");
-    Check(queryOutOfScope["error"]!["code"]!.ToString() == "project_not_found", "out-of-scope query denied");
-    var readMembers = RequireOk(await CallTool(mcp, baseUrl, readSecret, "list_members",
+    Check(queryOutOfScope["error"]!["code"]!.ToString() == "project_not_found", "non-member query denied");
+    var outsiderProject = await CallTool(mcp, baseUrl, outsiderSecret, "discover_fields",
+        new Dictionary<string, object?> { ["projectId"] = devId }, "p4-mcp-client");
+    var outsiderMissing = await CallTool(mcp, baseUrl, outsiderSecret, "discover_fields",
+        new Dictionary<string, object?> { ["projectId"] = Guid.NewGuid() }, "p4-mcp-client");
+    Check(JsonNode.DeepEquals(outsiderProject, outsiderMissing) &&
+        outsiderProject["error"]!["code"]!.ToString() == "project_not_found",
+        "token without membership cannot reach any project");
+    var readMembers = RequireOk(await CallTool(mcp, baseUrl, viewerSecret, "list_members",
         new Dictionary<string, object?> { ["projectId"] = devId }, "p4-mcp-client"), "list_members");
     var browserMembers = await Api(ownerHttp, baseUrl, "GET", $"/api/projects/{devId}/members");
-    Check(readMembers["currentUserId"]!.ToString() == editorId.ToString() &&
+    Check(readMembers["currentUserId"]!.ToString() == viewerId.ToString() &&
         JsonNode.DeepEquals(readMembers["members"], browserMembers), "list_members returns current user and browser parity");
-    var readOnlyWrite = await CallTool(mcp, baseUrl, readSecret, "create_item",
+    var readOnlyWrite = await CallTool(mcp, baseUrl, viewerSecret, "create_item",
         new Dictionary<string, object?> { ["projectId"] = devId, ["title"] = "read-only denied" }, "p4-mcp-client");
-    Check(readOnlyWrite["error"]!["code"]!.ToString() == "forbidden", "read token write denied");
+    Check(readOnlyWrite["error"]!["code"]!.ToString() == "forbidden", "Viewer account token write denied");
     var contentBefore = await Api(ownerHttp, baseUrl, "GET", $"/api/projects/{devId}/items");
     Check(contentBefore.AsArray().All(i => i!["title"]!.ToString() != "read-only denied"), "read-only write left no item");
-    passed.Add("PASS 1.2 discovery/execution share token scope: filtered projects, read-only operations, cross-project equal to missing");
+    passed.Add("PASS 1.2 discovery/execution mirror the account: all member projects visible, role decides read/write, non-member equal to missing");
 
     // Seed dev item via browser API for MCP workflow.
     var seeded = await Api(ownerHttp, baseUrl, "POST", $"/api/projects/{devId}/items",
@@ -300,7 +332,7 @@ try
     await Api(ownerHttp, baseUrl, "PUT", $"/api/projects/{devId}/items/{seededId}/fields/{notesFieldId}",
         new { value = "original note" }, 200, 3);
 
-    var discoveredWrite = RequireOk(await CallTool(mcp, baseUrl, writeSecret, "discover_fields",
+    var discoveredWrite = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "discover_fields",
         new Dictionary<string, object?> { ["projectId"] = devId }, "p4-mcp-client"), "write discover_fields");
     var ops = discoveredWrite["operations"]!.AsArray().Select(x => x!.ToString()).ToArray();
     Check(ops.Length == 12 && ops.Contains("create_item") && ops.Contains("edit_item") && ops.Contains("move_item") &&
@@ -308,7 +340,7 @@ try
         discoveredWrite["fields"]!.AsArray().Any(f => f!["id"]!.ToString() == ownersFieldId.ToString()),
         "write token discover declares write operations");
 
-    var toolQuery = RequireOk(await CallTool(mcp, baseUrl, writeSecret, "query_items",
+    var toolQuery = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "query_items",
         new Dictionary<string, object?>
         {
             ["projectId"] = devId,
@@ -318,13 +350,13 @@ try
         new { search = "Existing", limit = 10 });
     Check(JsonNode.DeepEquals(toolQuery, browserQuery), "query_items matches browser query");
     var seededVersion = toolQuery["groups"]![0]!["items"]![0]!["version"]!.GetValue<long>();
-    var initialGet = RequireOk(await CallTool(mcp, baseUrl, writeSecret, "get_item",
+    var initialGet = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "get_item",
         new Dictionary<string, object?> { ["projectId"] = devId, ["itemId"] = seededId }, "p4-mcp-client"), "get_item");
     Check(initialGet["title"]!.ToString() == "Existing Task" && initialGet["body"]!.ToString() == "Existing body" &&
         initialGet["version"]!.GetValue<long>() == seededVersion && initialGet["parentId"] == null, "get_item detail");
 
     // Find task and update owners, preserving other fields.
-    var ownersUpdate = RequireOk(await CallTool(mcp, baseUrl, writeSecret, "set_field",
+    var ownersUpdate = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "set_field",
         new Dictionary<string, object?>
         {
             ["projectId"] = devId, ["itemId"] = seededId, ["fieldId"] = ownersFieldId,
@@ -348,17 +380,17 @@ try
     passed.Add("PASS 2.1/3.1 find task and update owners with browser parity");
 
     // Detail, comments, activity, create child, partial edits, parent rules.
-    var parentItem = RequireOk(await CallTool(mcp, baseUrl, writeSecret, "create_item",
+    var parentItem = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "create_item",
         new Dictionary<string, object?> { ["projectId"] = devId, ["title"] = "Parent Task", ["body"] = "Parent body" }, "p4-mcp-client"), "create parent");
     var parentId = Guid.Parse(parentItem["id"]!.ToString());
     var parentVersion = parentItem["version"]!.GetValue<long>();
-    var parentComments = RequireOk(await CallTool(mcp, baseUrl, writeSecret, "list_comments",
+    var parentComments = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "list_comments",
         new Dictionary<string, object?> { ["projectId"] = devId, ["itemId"] = parentId }, "p4-mcp-client"), "list_comments empty");
-    var parentActivities = RequireOk(await CallTool(mcp, baseUrl, writeSecret, "list_activities",
+    var parentActivities = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "list_activities",
         new Dictionary<string, object?> { ["projectId"] = devId, ["itemId"] = parentId }, "p4-mcp-client"), "list_activities");
     Check(parentComments.AsArray().Count == 0 && parentActivities.AsArray().Any(a => a!["type"]!.ToString() == "item.created"),
         "detail collaboration initial state");
-    var editedParent = RequireOk(await CallTool(mcp, baseUrl, writeSecret, "edit_item",
+    var editedParent = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "edit_item",
         new Dictionary<string, object?>
         {
             ["projectId"] = devId, ["itemId"] = parentId, ["version"] = parentVersion,
@@ -368,7 +400,7 @@ try
     Check(editedParent["title"]!.ToString() == "Parent Renamed" && editedParent["body"]!.ToString() == "Updated parent body" &&
         editedParent["values"]!.AsArray().Any(v => v!["fieldId"]!.ToString() == statusFieldId.ToString()),
         "partial edit changes title/body and preserves default fields");
-    var onlyBody = RequireOk(await CallTool(mcp, baseUrl, writeSecret, "edit_item",
+    var onlyBody = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "edit_item",
         new Dictionary<string, object?>
         {
             ["projectId"] = devId, ["itemId"] = parentId, ["version"] = parentVersion, ["body"] = "Body only changed"
@@ -377,48 +409,48 @@ try
     Check(onlyBody["title"]!.ToString() == "Parent Renamed" && onlyBody["body"]!.ToString() == "Body only changed",
         "edit_item local mutation keeps title");
 
-    var childItem = RequireOk(await CallTool(mcp, baseUrl, writeSecret, "create_item",
+    var childItem = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "create_item",
         new Dictionary<string, object?> { ["projectId"] = devId, ["title"] = "Child Task", ["body"] = "Child body" }, "p4-mcp-client"), "create child");
     var childId = Guid.Parse(childItem["id"]!.ToString());
     var childVersion = childItem["version"]!.GetValue<long>();
-    var childWithParent = RequireOk(await CallTool(mcp, baseUrl, writeSecret, "edit_item",
+    var childWithParent = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "edit_item",
         new Dictionary<string, object?>
         {
             ["projectId"] = devId, ["itemId"] = childId, ["version"] = childVersion, ["parentId"] = parentId
         }, "p4-mcp-client"), "set child parent");
     childVersion = childWithParent["version"]!.GetValue<long>();
     Check(childWithParent["parentId"]!.ToString() == parentId.ToString(), "edit_item sets parent");
-    var clearedParent = RequireOk(await CallTool(mcp, baseUrl, writeSecret, "edit_item",
+    var clearedParent = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "edit_item",
         new Dictionary<string, object?>
         {
             ["projectId"] = devId, ["itemId"] = childId, ["version"] = childVersion, ["parentId"] = null
         }, "p4-mcp-client"), "clear child parent");
     childVersion = clearedParent["version"]!.GetValue<long>();
     Check(clearedParent["parentId"] == null, "edit_item null clears parent");
-    childWithParent = RequireOk(await CallTool(mcp, baseUrl, writeSecret, "edit_item",
+    childWithParent = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "edit_item",
         new Dictionary<string, object?>
         {
             ["projectId"] = devId, ["itemId"] = childId, ["version"] = childVersion, ["parentId"] = parentId
         }, "p4-mcp-client"), "set child parent again");
     childVersion = childWithParent["version"]!.GetValue<long>();
 
-    var grandItem = RequireOk(await CallTool(mcp, baseUrl, writeSecret, "create_item",
+    var grandItem = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "create_item",
         new Dictionary<string, object?> { ["projectId"] = devId, ["title"] = "Grand Task" }, "p4-mcp-client"), "create grand");
     var grandId = Guid.Parse(grandItem["id"]!.ToString());
     var grandVersion = grandItem["version"]!.GetValue<long>();
-    var grand = RequireOk(await CallTool(mcp, baseUrl, writeSecret, "edit_item",
+    var grand = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "edit_item",
         new Dictionary<string, object?>
         {
             ["projectId"] = devId, ["itemId"] = grandId, ["version"] = grandVersion, ["parentId"] = childId
         }, "p4-mcp-client"), "set grand parent");
     grandVersion = grand["version"]!.GetValue<long>();
-    var cycle = await CallTool(mcp, baseUrl, writeSecret, "edit_item",
+    var cycle = await CallTool(mcp, baseUrl, editorSecret, "edit_item",
         new Dictionary<string, object?>
         {
             ["projectId"] = devId, ["itemId"] = parentId, ["version"] = parentVersion, ["parentId"] = grandId
         }, "p4-mcp-client");
     Check(cycle["error"]!["code"]!.ToString() == "parent_cycle", "parent cycle rejected");
-    var selfParent = await CallTool(mcp, baseUrl, writeSecret, "edit_item",
+    var selfParent = await CallTool(mcp, baseUrl, editorSecret, "edit_item",
         new Dictionary<string, object?>
         {
             ["projectId"] = devId, ["itemId"] = parentId, ["version"] = parentVersion, ["parentId"] = parentId
@@ -426,7 +458,7 @@ try
     Check(selfParent["error"]!["code"]!.ToString() == "invalid_parent", "self parent rejected");
     var foreignContent = await Api(ownerHttp, baseUrl, "POST", $"/api/projects/{contentId}/items",
         new { title = "Foreign content item" }, 201);
-    var crossParent = await CallTool(mcp, baseUrl, writeSecret, "edit_item",
+    var crossParent = await CallTool(mcp, baseUrl, editorSecret, "edit_item",
         new Dictionary<string, object?>
         {
             ["projectId"] = devId, ["itemId"] = childId, ["version"] = childVersion,
@@ -436,7 +468,7 @@ try
     var childAfterRejected = await Api(ownerHttp, baseUrl, "GET", $"/api/projects/{devId}/items/{childId}");
     Check(childAfterRejected["parentId"]!.ToString() == parentId.ToString() &&
         childAfterRejected["version"]!.GetValue<long>() == childVersion, "rejected parent edits do not change data");
-    var readBackChild = RequireOk(await CallTool(mcp, baseUrl, writeSecret, "get_item",
+    var readBackChild = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "get_item",
         new Dictionary<string, object?> { ["projectId"] = devId, ["itemId"] = childId }, "p4-mcp-client"), "get child");
     Check(readBackChild["parentId"]!.ToString() == parentId.ToString() &&
         readBackChild["values"]!.AsArray().Any(v => v!["fieldId"]!.ToString() == statusFieldId.ToString()),
@@ -445,20 +477,20 @@ try
 
     // Delivery comment followed by status change; stale conflict leaves published comment.
     var deliveryText = "交付成果：https://example.org/delivery run-4A";
-    var deliveryComment = RequireOk(await CallTool(mcp, baseUrl, writeSecret, "add_comment",
+    var deliveryComment = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "add_comment",
         new Dictionary<string, object?> { ["projectId"] = devId, ["itemId"] = seededId, ["body"] = deliveryText }, "p4-mcp-client"), "add_comment");
     Check(deliveryComment["authorId"]!.ToString() == editorId.ToString() &&
         deliveryComment["body"]!.ToString() == deliveryText, "comment author and body returned");
-    var comments = RequireOk(await CallTool(mcp, baseUrl, writeSecret, "list_comments",
+    var comments = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "list_comments",
         new Dictionary<string, object?> { ["projectId"] = devId, ["itemId"] = seededId }, "p4-mcp-client"), "list_comments");
     Check(comments.AsArray().Any(c => c!["body"]!.ToString() == deliveryText), "comment readable via tool");
     var browserComments = await Api(ownerHttp, baseUrl, "GET", $"/api/projects/{devId}/items/{seededId}/comments");
     Check(browserComments.AsArray().Any(c => c!["body"]!.ToString() == deliveryText), "comment visible in browser API");
-    var activities = RequireOk(await CallTool(mcp, baseUrl, writeSecret, "list_activities",
+    var activities = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "list_activities",
         new Dictionary<string, object?> { ["projectId"] = devId, ["itemId"] = seededId }, "p4-mcp-client"), "list_activities");
     Check(activities.AsArray().Any(a => a!["type"]!.ToString() == "comment.added"), "comment activity recorded");
 
-    var staleCommentStatus = await CallTool(mcp, baseUrl, writeSecret, "set_field",
+    var staleCommentStatus = await CallTool(mcp, baseUrl, editorSecret, "set_field",
         new Dictionary<string, object?>
         {
             ["projectId"] = devId, ["itemId"] = seededId, ["fieldId"] = statusFieldId,
@@ -469,7 +501,7 @@ try
     var commentAfterConflict = await Api(ownerHttp, baseUrl, "GET", $"/api/projects/{devId}/items/{seededId}/comments");
     Check(commentAfterConflict.AsArray().Any(c => c!["body"]!.ToString() == deliveryText),
         "previously published comment survives later status conflict");
-    var statusUpdated = RequireOk(await CallTool(mcp, baseUrl, writeSecret, "set_field",
+    var statusUpdated = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "set_field",
         new Dictionary<string, object?>
         {
             ["projectId"] = devId, ["itemId"] = seededId, ["fieldId"] = statusFieldId,
@@ -479,14 +511,14 @@ try
     var browserStatus = await Api(ownerHttp, baseUrl, "GET", $"/api/projects/{devId}/items/{seededId}");
     Check(browserStatus["values"]!.AsArray().Single(v => v!["fieldId"]!.ToString() == statusFieldId.ToString())!["choiceId"]!.ToString() == statusChoices[2],
         "status change visible in browser");
-    var notesUpdate = RequireOk(await CallTool(mcp, baseUrl, writeSecret, "set_field",
+    var notesUpdate = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "set_field",
         new Dictionary<string, object?>
         {
             ["projectId"] = devId, ["itemId"] = seededId, ["fieldId"] = notesFieldId,
             ["version"] = seededVersion, ["value"] = "updated note"
         }, "p4-mcp-client"), "set notes");
     seededVersion = notesUpdate["version"]!.GetValue<long>();
-    var notesCleared = RequireOk(await CallTool(mcp, baseUrl, writeSecret, "set_field",
+    var notesCleared = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "set_field",
         new Dictionary<string, object?>
         {
             ["projectId"] = devId, ["itemId"] = seededId, ["fieldId"] = notesFieldId,
@@ -494,7 +526,7 @@ try
         }, "p4-mcp-client"), "clear notes");
     seededVersion = notesCleared["version"]!.GetValue<long>();
     Check(notesCleared["values"]!.AsArray().All(v => v!["fieldId"]!.ToString() != notesFieldId.ToString()), "set_field null clears optional field");
-    var clearStatus = await CallTool(mcp, baseUrl, writeSecret, "set_field",
+    var clearStatus = await CallTool(mcp, baseUrl, editorSecret, "set_field",
         new Dictionary<string, object?>
         {
             ["projectId"] = devId, ["itemId"] = seededId, ["fieldId"] = statusFieldId,
@@ -504,7 +536,7 @@ try
     passed.Add("PASS 2.2/3.2 independent delivery comment and status update; later conflict preserves comment");
 
     // Board move, stale neighbors, removed option discovery hint, version conflict.
-    var moveParent = RequireOk(await CallTool(mcp, baseUrl, writeSecret, "move_item",
+    var moveParent = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "move_item",
         new Dictionary<string, object?>
         {
             ["projectId"] = devId, ["itemId"] = parentId, ["fieldId"] = statusFieldId,
@@ -513,7 +545,7 @@ try
     parentVersion = moveParent["version"]!.GetValue<long>();
     Check(moveParent["values"]!.AsArray().Single(v => v!["fieldId"]!.ToString() == statusFieldId.ToString())!["choiceId"]!.ToString() == statusChoices[1],
         "move updates group field");
-    var moveChild = RequireOk(await CallTool(mcp, baseUrl, writeSecret, "move_item",
+    var moveChild = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "move_item",
         new Dictionary<string, object?>
         {
             ["projectId"] = devId, ["itemId"] = childId, ["fieldId"] = statusFieldId,
@@ -522,7 +554,7 @@ try
     childVersion = moveChild["version"]!.GetValue<long>();
     Check(moveChild["values"]!.AsArray().Single(v => v!["fieldId"]!.ToString() == statusFieldId.ToString())!["choiceId"]!.ToString() == statusChoices[1],
         "move with afterId succeeds");
-    var movedBoard = requireGroup(RequireOk(await CallTool(mcp, baseUrl, writeSecret, "query_items",
+    var movedBoard = requireGroup(RequireOk(await CallTool(mcp, baseUrl, editorSecret, "query_items",
         new Dictionary<string, object?>
         {
             ["projectId"] = devId,
@@ -531,14 +563,14 @@ try
     var boardIds = movedBoard["items"]!.AsArray().Select(i => i!["id"]!.ToString()).ToList();
     Check(boardIds.IndexOf(parentId.ToString()) >= 0 && boardIds.IndexOf(childId.ToString()) == boardIds.IndexOf(parentId.ToString()) + 1,
         "board move ordering matches rank rules");
-    var staleNeighbors = await CallTool(mcp, baseUrl, writeSecret, "move_item",
+    var staleNeighbors = await CallTool(mcp, baseUrl, editorSecret, "move_item",
         new Dictionary<string, object?>
         {
             ["projectId"] = devId, ["itemId"] = childId, ["fieldId"] = statusFieldId,
             ["version"] = childVersion, ["choiceId"] = statusChoices[1], ["afterId"] = Guid.NewGuid()
         }, "p4-mcp-client");
     Check(staleNeighbors["error"]!["code"]!.ToString() == "stale_neighbors", "stale neighbors rejected");
-    var conflictEdit = await CallTool(mcp, baseUrl, writeSecret, "edit_item",
+    var conflictEdit = await CallTool(mcp, baseUrl, editorSecret, "edit_item",
         new Dictionary<string, object?>
         {
             ["projectId"] = devId, ["itemId"] = childId, ["version"] = childVersion - 1, ["title"] = "stale"
@@ -549,7 +581,7 @@ try
     Check(childStable["title"]!.ToString() == "Child Task", "stale edit did not overwrite data");
 
     await Api(ownerHttp, baseUrl, "DELETE", $"/api/projects/{devId}/fields/{tagFieldId}/choices/{tagX}");
-    var invalidOption = await CallTool(mcp, baseUrl, writeSecret, "set_field",
+    var invalidOption = await CallTool(mcp, baseUrl, editorSecret, "set_field",
         new Dictionary<string, object?>
         {
             ["projectId"] = devId, ["itemId"] = childId, ["fieldId"] = tagFieldId,
@@ -557,7 +589,7 @@ try
         }, "p4-mcp-client");
     Check(invalidOption["error"]!["code"]!.ToString() == "invalid_option" &&
         invalidOption["error"]!["recovery"]!.ToString() == "discover_fields", "removed option reports rediscover");
-    var validTag = RequireOk(await CallTool(mcp, baseUrl, writeSecret, "set_field",
+    var validTag = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "set_field",
         new Dictionary<string, object?>
         {
             ["projectId"] = devId, ["itemId"] = childId, ["fieldId"] = tagFieldId,
@@ -567,18 +599,18 @@ try
     passed.Add("PASS 2.2/3.1 board move ordering, stale neighbors, removed option hint and old-version conflict preservation");
 
     // Content project without owner/review configuration.
-    var contentItem = RequireOk(await CallTool(mcp, baseUrl, contentSecret, "create_item",
+    var contentItem = RequireOk(await CallTool(mcp, baseUrl, editorAltSecret, "create_item",
         new Dictionary<string, object?> { ["projectId"] = contentId, ["title"] = "Content Task", ["body"] = "Article draft" }, "p4-mcp-client"), "content create");
     var contentItemId = Guid.Parse(contentItem["id"]!.ToString());
-    var contentDiscover = RequireOk(await CallTool(mcp, baseUrl, contentSecret, "discover_fields",
+    var contentDiscover = RequireOk(await CallTool(mcp, baseUrl, editorAltSecret, "discover_fields",
         new Dictionary<string, object?> { ["projectId"] = contentId }, "p4-mcp-client"), "content discover");
     Check(contentDiscover["fields"]!.AsArray().Count == 1 &&
         contentDiscover["fields"]![0]!["key"]!.ToString() == "status", "content project only returns configured fields");
-    var contentComment = RequireOk(await CallTool(mcp, baseUrl, contentSecret, "add_comment",
+    var contentComment = RequireOk(await CallTool(mcp, baseUrl, editorAltSecret, "add_comment",
         new Dictionary<string, object?> { ["projectId"] = contentId, ["itemId"] = contentItemId, ["body"] = "普通评论，无流程记录" }, "p4-mcp-client"), "content comment");
-    var contentAfter = RequireOk(await CallTool(mcp, baseUrl, contentSecret, "get_item",
+    var contentAfter = RequireOk(await CallTool(mcp, baseUrl, editorAltSecret, "get_item",
         new Dictionary<string, object?> { ["projectId"] = contentId, ["itemId"] = contentItemId }, "p4-mcp-client"), "content get");
-    var contentActs = RequireOk(await CallTool(mcp, baseUrl, contentSecret, "list_activities",
+    var contentActs = RequireOk(await CallTool(mcp, baseUrl, editorAltSecret, "list_activities",
         new Dictionary<string, object?> { ["projectId"] = contentId, ["itemId"] = contentItemId }, "p4-mcp-client"), "content activities");
     Check(contentAfter["values"]!.AsArray().Count == 1 &&
         contentAfter["values"]![0]!["fieldId"]!.ToString() == contentStatusFieldId.ToString() &&
@@ -587,17 +619,17 @@ try
     var contentProject = await Api(ownerHttp, baseUrl, "GET", $"/api/projects/{contentId}");
     Check(contentProject["fields"]!.AsArray().Count == 1, "content field configuration unchanged");
     await Api(ownerHttp, baseUrl, "POST", $"/api/projects/{contentId}/archive");
-    var archivedDiscover = RequireOk(await CallTool(mcp, baseUrl, contentSecret, "discover_fields",
+    var archivedDiscover = RequireOk(await CallTool(mcp, baseUrl, editorAltSecret, "discover_fields",
         new Dictionary<string, object?> { ["projectId"] = contentId }, "p4-mcp-client"), "archived project discover");
     Check(archivedDiscover["operations"]!.AsArray().All(x => x!.ToString() is "query_items" or "get_item" or
         "list_members" or "list_comments" or "list_activities"), "archived project discover exposes read only");
-    var archivedProjectWrite = await CallTool(mcp, baseUrl, contentSecret, "create_item",
+    var archivedProjectWrite = await CallTool(mcp, baseUrl, editorAltSecret, "create_item",
         new Dictionary<string, object?> { ["projectId"] = contentId, ["title"] = "blocked" }, "p4-mcp-client");
     Check(archivedProjectWrite["error"]!["code"]!.ToString() == "project_archived", "archived project write rejected");
-    var archivedProjectComment = await CallTool(mcp, baseUrl, contentSecret, "add_comment",
+    var archivedProjectComment = await CallTool(mcp, baseUrl, editorAltSecret, "add_comment",
         new Dictionary<string, object?> { ["projectId"] = contentId, ["itemId"] = contentItemId, ["body"] = "blocked" }, "p4-mcp-client");
     Check(archivedProjectComment["error"]!["code"]!.ToString() == "project_archived", "archived project comment rejected");
-    var archivedProjectQuery = RequireOk(await CallTool(mcp, baseUrl, contentSecret, "query_items",
+    var archivedProjectQuery = RequireOk(await CallTool(mcp, baseUrl, editorAltSecret, "query_items",
         new Dictionary<string, object?>
         {
             ["projectId"] = contentId,
@@ -608,17 +640,17 @@ try
     passed.Add("PASS 3.1 project without owners/review config, archived project read-only discovery and write rejection");
 
     // Archive and restore item preserve number, fields, comments and history.
-    var archiveComment = RequireOk(await CallTool(mcp, baseUrl, writeSecret, "add_comment",
+    var archiveComment = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "add_comment",
         new Dictionary<string, object?> { ["projectId"] = devId, ["itemId"] = seededId, ["body"] = "归档前评论" }, "p4-mcp-client"), "archive pre-comment");
     var beforeArchive = await Api(ownerHttp, baseUrl, "GET", $"/api/projects/{devId}/items/{seededId}");
-    var archivedItem = RequireOk(await CallTool(mcp, baseUrl, writeSecret, "archive_item",
+    var archivedItem = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "archive_item",
         new Dictionary<string, object?>
         {
             ["projectId"] = devId, ["itemId"] = seededId, ["version"] = seededVersion
         }, "p4-mcp-client"), "archive_item");
     seededVersion = archivedItem["version"]!.GetValue<long>();
     Check(archivedItem["isArchived"]!.GetValue<bool>(), "archive_item sets archived flag");
-    var archivedQuery = RequireOk(await CallTool(mcp, baseUrl, writeSecret, "query_items",
+    var archivedQuery = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "query_items",
         new Dictionary<string, object?>
         {
             ["projectId"] = devId,
@@ -626,18 +658,18 @@ try
         }, "p4-mcp-client"), "archived query");
     Check(archivedQuery["groups"]![0]!["items"]!.AsArray().Any(i => i!["id"]!.ToString() == seededId.ToString() &&
         i!["number"]!.ToString() == beforeArchive["number"]!.ToString()), "archived query finds item with original number");
-    var archivedCommentAttempt = await CallTool(mcp, baseUrl, writeSecret, "add_comment",
+    var archivedCommentAttempt = await CallTool(mcp, baseUrl, editorSecret, "add_comment",
         new Dictionary<string, object?> { ["projectId"] = devId, ["itemId"] = seededId, ["body"] = "blocked" }, "p4-mcp-client");
     Check(archivedCommentAttempt["error"]!["code"]!.ToString() == "item_archived", "archived item rejects comment");
-    var archivedEditAttempt = await CallTool(mcp, baseUrl, writeSecret, "edit_item",
+    var archivedEditAttempt = await CallTool(mcp, baseUrl, editorSecret, "edit_item",
         new Dictionary<string, object?> { ["projectId"] = devId, ["itemId"] = seededId, ["version"] = seededVersion, ["title"] = "blocked" }, "p4-mcp-client");
     Check(archivedEditAttempt["error"]!["code"]!.ToString() == "item_archived", "archived item rejects edit");
-    var restoredItem = RequireOk(await CallTool(mcp, baseUrl, writeSecret, "restore_item",
+    var restoredItem = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "restore_item",
         new Dictionary<string, object?> { ["projectId"] = devId, ["itemId"] = seededId, ["version"] = seededVersion }, "p4-mcp-client"), "restore_item");
     seededVersion = restoredItem["version"]!.GetValue<long>();
     Check(!restoredItem["isArchived"]!.GetValue<bool>(), "restore_item clears archived flag");
     var restoredComments = await Api(ownerHttp, baseUrl, "GET", $"/api/projects/{devId}/items/{seededId}/comments");
-    var restoredActivities = RequireOk(await CallTool(mcp, baseUrl, writeSecret, "list_activities",
+    var restoredActivities = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "list_activities",
         new Dictionary<string, object?> { ["projectId"] = devId, ["itemId"] = seededId }, "p4-mcp-client"), "restored activities");
     Check(restoredItem["number"]!.ToString() == beforeArchive["number"]!.ToString() &&
         JsonNode.DeepEquals(restoredItem["values"], beforeArchive["values"]) &&
@@ -647,7 +679,7 @@ try
     passed.Add("PASS 2.2/3.1 archive and restore preserve identity, fields, comments and activity history");
 
     var markerText = "SECRET_BUSINESS_PAYLOAD_4A";
-    RequireOk(await CallTool(mcp, baseUrl, writeSecret, "add_comment",
+    RequireOk(await CallTool(mcp, baseUrl, editorSecret, "add_comment",
         new Dictionary<string, object?> { ["projectId"] = devId, ["itemId"] = seededId, ["body"] = markerText },
         "p4-audit-source"), "audit marker comment");
 
@@ -656,30 +688,30 @@ try
     var cliPath = Path.Combine(repoRoot, "cli", "mingo.mjs");
     var cliHelp = RunCli(cliPath, repoRoot, ["--help"], null, null);
     Check(cliHelp.ExitCode == 0 && expectedTools.All(name => cliHelp.Stdout.Contains(name)), "CLI help lists all tools");
-    var cliList = RunCli(cliPath, repoRoot, ["list_projects", "--url", baseUrl, "--json"], readSecret + "\n", null);
+    var cliList = RunCli(cliPath, repoRoot, ["list_projects", "--url", baseUrl, "--json"], viewerSecret + "\n", null);
     Check(cliList.ExitCode == 0, $"CLI list_projects failed: {cliList.Stderr}");
     var cliListJson = JsonNode.Parse(cliList.Stdout)!;
     Check(cliListJson["error"] == null && cliListJson["result"]!["projects"]!.AsArray().Count == 1 &&
-        !cliList.Stdout.Contains(readSecret) && !cliList.Stderr.Contains(readSecret), "CLI stdin token JSON success");
+        !cliList.Stdout.Contains(viewerSecret) && !cliList.Stderr.Contains(viewerSecret), "CLI stdin token JSON success");
     var cliDiscover = RunCli(cliPath, repoRoot,
         ["discover_fields", "--url", baseUrl, "--project", devId.ToString(), "--json"], null,
-        new Dictionary<string, string?> { ["MINGO_TOKEN"] = writeSecret });
+        new Dictionary<string, string?> { ["MINGO_TOKEN"] = editorSecret });
     Check(cliDiscover.ExitCode == 0 && JsonNode.Parse(cliDiscover.Stdout)!["result"]!["operations"]!.AsArray().Any(x => x!.ToString() == "edit_item"),
         "CLI env token discover");
     var cliCreate = RunCli(cliPath, repoRoot,
         ["create_item", "--url", baseUrl, "--project", devId.ToString(), "--title", "CLI Task",
-            "--body", "CLI Body", "--source", "cli-p4", "--json"], writeSecret + "\n", null);
+            "--body", "CLI Body", "--source", "cli-p4", "--json"], editorSecret + "\n", null);
     Check(cliCreate.ExitCode == 0, $"CLI create failed: {cliCreate.Stderr}");
     var cliItem = JsonNode.Parse(cliCreate.Stdout)!["result"]!;
     var cliItemId = Guid.Parse(cliItem["id"]!.ToString());
     var cliEdit = RunCli(cliPath, repoRoot,
         ["edit_item", "--url", baseUrl, "--project", devId.ToString(), "--item", cliItemId.ToString(),
-            "--version", "1", "--title", "CLI Renamed", "--json"], writeSecret + "\n", null);
+            "--version", "1", "--title", "CLI Renamed", "--json"], editorSecret + "\n", null);
     Check(cliEdit.ExitCode == 0 && JsonNode.Parse(cliEdit.Stdout)!["result"]!["title"]!.ToString() == "CLI Renamed",
         $"CLI edit failed: {cliEdit.Stderr}");
     var cliConflict = RunCli(cliPath, repoRoot,
         ["edit_item", "--url", baseUrl, "--project", devId.ToString(), "--item", cliItemId.ToString(),
-            "--version", "1", "--title", "CLI Stale", "--json"], writeSecret + "\n", null);
+            "--version", "1", "--title", "CLI Stale", "--json"], editorSecret + "\n", null);
     Check(cliConflict.ExitCode != 0 && JsonNode.Parse(cliConflict.Stdout)!["error"]!["code"]!.ToString() == "version_conflict" &&
         JsonNode.Parse(cliConflict.Stdout)!["error"]!["recovery"]!.ToString() == "query_items",
         $"CLI stale conflict mismatch: {cliConflict.ExitCode} {cliConflict.Stdout}");
@@ -688,45 +720,49 @@ try
         "CLI conflict did not overwrite");
     var cliInvalidOption = RunCli(cliPath, repoRoot,
         ["set_field", "--url", baseUrl, "--project", devId.ToString(), "--item", cliItemId.ToString(),
-            "--field", tagFieldId.ToString(), "--version", "2", "--value", tagX, "--json"], writeSecret + "\n", null);
+            "--field", tagFieldId.ToString(), "--version", "2", "--value", tagX, "--json"], editorSecret + "\n", null);
     Check(cliInvalidOption.ExitCode != 0 &&
         JsonNode.Parse(cliInvalidOption.Stdout)!["error"]!["code"]!.ToString() == "invalid_option" &&
         JsonNode.Parse(cliInvalidOption.Stdout)!["error"]!["recovery"]!.ToString() == "discover_fields",
         $"CLI invalid option mismatch: {cliInvalidOption.Stdout}");
     var cliReadOnlyWrite = RunCli(cliPath, repoRoot,
         ["create_item", "--url", baseUrl, "--project", devId.ToString(), "--title", "CLI denied", "--json"],
-        readSecret + "\n", null);
+        viewerSecret + "\n", null);
     Check(cliReadOnlyWrite.ExitCode != 0 &&
         JsonNode.Parse(cliReadOnlyWrite.Stdout)!["error"]!["code"]!.ToString() == "forbidden",
         $"CLI read-only write mismatch: {cliReadOnlyWrite.Stdout}");
     var cliComment = RunCli(cliPath, repoRoot,
         ["add_comment", "--url", baseUrl, "--project", devId.ToString(), "--item", cliItemId.ToString(),
-            "--body", "CLI delivered https://example.org/cli", "--json"], writeSecret + "\n", null);
+            "--body", "CLI delivered https://example.org/cli", "--json"], editorSecret + "\n", null);
     Check(cliComment.ExitCode == 0 && JsonNode.Parse(cliComment.Stdout)!["result"]!["body"]!.ToString() == "CLI delivered https://example.org/cli",
         $"CLI comment failed: {cliComment.Stderr}");
     var cliTokenFile = Path.Combine(folder.FullName, "token.txt");
-    await File.WriteAllTextAsync(cliTokenFile, writeSecret);
+    await File.WriteAllTextAsync(cliTokenFile, editorSecret);
     var cliWithFile = RunCli(cliPath, repoRoot,
         ["list_projects", "--url", baseUrl, "--token-file", cliTokenFile, "--json"], null, null);
-    Check(cliWithFile.ExitCode == 0 && !cliWithFile.Stdout.Contains(writeSecret), "CLI token file input");
-    passed.Add("PASS 2.3 CLI uses MCP, reads token via stdin/env/file without argv, emits JSON and non-zero codes for conflict/option/scope errors");
+    Check(cliWithFile.ExitCode == 0 && !cliWithFile.Stdout.Contains(editorSecret), "CLI token file input");
+    passed.Add("PASS 2.3 CLI uses MCP, reads token via stdin/env/file without argv, emits JSON and non-zero codes for conflict/option/permission errors");
 
     // Role downgrade and removal revoke effective write/discovery access on the next call.
     await Api(ownerHttp, baseUrl, "PATCH", $"/api/projects/{devId}/members/{editorId}", new { role = "Viewer" });
-    var downgradedDiscover = RequireOk(await CallTool(mcp, baseUrl, writeSecret, "discover_fields",
+    var downgradedDiscover = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "discover_fields",
         new Dictionary<string, object?> { ["projectId"] = devId }, "p4-mcp-client"), "downgraded discover");
     Check(downgradedDiscover["operations"]!.AsArray().Count == 5 &&
         downgradedDiscover["operations"]!.AsArray().All(x => x!.ToString() is "query_items" or "get_item" or "list_members" or "list_comments" or "list_activities"),
         "role downgrade removes write operations from discovery");
-    var downgradedWrite = await CallTool(mcp, baseUrl, writeSecret, "create_item",
+    var downgradedWrite = await CallTool(mcp, baseUrl, editorSecret, "create_item",
         new Dictionary<string, object?> { ["projectId"] = devId, ["title"] = "downgraded denied" }, "p4-mcp-client");
     Check(downgradedWrite["error"]!["code"]!.ToString() == "forbidden", "role downgrade rejects write");
-    var downgradedComment = await CallTool(mcp, baseUrl, writeSecret, "add_comment",
+    var downgradedComment = await CallTool(mcp, baseUrl, editorSecret, "add_comment",
         new Dictionary<string, object?> { ["projectId"] = devId, ["itemId"] = seededId, ["body"] = "downgraded denied" }, "p4-mcp-client");
     Check(downgradedComment["error"]!["code"]!.ToString() == "forbidden", "role downgrade rejects comment");
-    var downgradedRead = RequireOk(await CallTool(mcp, baseUrl, readSecret, "get_item",
+    var downgradedRead = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "get_item",
         new Dictionary<string, object?> { ["projectId"] = devId, ["itemId"] = seededId }, "p4-mcp-client"), "downgraded read");
-    Check(downgradedRead["id"]!.ToString() == seededId.ToString(), "Viewer can still read");
+    Check(downgradedRead["id"]!.ToString() == seededId.ToString(), "downgraded account can still read");
+    var downgradedOtherProject = RequireOk(await CallTool(mcp, baseUrl, editorSecret, "discover_fields",
+        new Dictionary<string, object?> { ["projectId"] = contentId }, "p4-mcp-client"), "downgraded other project");
+    Check(downgradedOtherProject["operations"]!.AsArray().Any(x => x!.ToString() == "create_item"),
+        "downgrade in one project keeps the account's other project rights");
 
     var viewerBefore = RequireOk(await CallTool(mcp, baseUrl, viewerSecret, "query_items",
         new Dictionary<string, object?>
@@ -761,22 +797,26 @@ try
             rows.Any(r => r.Tool == "set_field" && r.Result == "invalid_option" && !r.Success) &&
             rows.Any(r => r.Tool == "edit_item" && r.Result == "parent_cycle" && !r.Success) &&
             rows.Any(r => r.Source == "p4-audit-source" && r.Tool == "add_comment" && r.Result == "ok"), "audit covers success, denial and conflict");
-        var tokenRows = rows.Where(r => r.TokenId == writeTokenId).ToList();
-        Check(tokenRows.Count > 5 && tokenRows.All(r => r.UserId == editorId && r.ProjectId == devId &&
+        var tokenRows = rows.Where(r => r.TokenId == editorTokenId).ToList();
+        var reachable = new HashSet<Guid?> { devId, contentId, null };
+        Check(tokenRows.Count > 5 && tokenRows.All(r => r.UserId == editorId && reachable.Contains(r.ProjectId) &&
             !string.IsNullOrWhiteSpace(r.Tool) && !string.IsNullOrWhiteSpace(r.Source) && !string.IsNullOrWhiteSpace(r.Result)),
-            "audit identifies subject, token, project, tool, source and result");
+            "audit identifies subject, token, targeted project, tool, source and result");
+        var contentRows = rows.Where(r => r.TokenId == editorAltTokenId && r.ProjectId == contentId).ToList();
+        Check(contentRows.Count > 0 && contentRows.All(r => r.UserId == editorId),
+            "audit records the project each call actually targeted");
         var cliRows = rows.Where(r => r.Source == "cli-p4").ToList();
         Check(cliRows.Count > 0 && cliRows.Any(r => r.Tool == "create_item" && r.Result == "ok"), "CLI calls audited with declared source");
-        Check(rows.Any(r => r.Tool == "create_item" && r.Result == "forbidden" && r.TokenId == writeTokenId &&
+        Check(rows.Any(r => r.Tool == "create_item" && r.Result == "forbidden" && r.TokenId == editorTokenId &&
                 r.UserId == editorId && r.ProjectId == devId) &&
-            rows.Any(r => r.Tool == "add_comment" && r.Result == "forbidden" && r.TokenId == writeTokenId &&
+            rows.Any(r => r.Tool == "add_comment" && r.Result == "forbidden" && r.TokenId == editorTokenId &&
                 r.UserId == editorId && r.ProjectId == devId) &&
-            rows.Any(r => r.Tool == "create_item" && r.Result == "forbidden" && r.TokenId == readTokenId &&
-                r.UserId == editorId && r.ProjectId == devId),
+            rows.Any(r => r.Tool == "create_item" && r.Result == "forbidden" && r.TokenId == viewerTokenId &&
+                r.UserId == viewerId && r.ProjectId == devId),
             "denied calls trace to token/user/project");
         var serialized = JsonSerializer.Serialize(rows);
-        Check(!serialized.Contains(readSecret) && !serialized.Contains(writeSecret) &&
-            !serialized.Contains(viewerSecret) && !serialized.Contains(viewerWriteSecret) &&
+        Check(!serialized.Contains(editorSecret) && !serialized.Contains(editorAltSecret) &&
+            !serialized.Contains(viewerSecret) && !serialized.Contains(outsiderSecret) &&
             !serialized.Contains(markerText) &&
             !serialized.Contains("交付成果") && !serialized.Contains("CLI Task"), "audit excludes credentials and full business parameters");
     }
@@ -785,19 +825,19 @@ try
     Console.SetOut(logCapture);
     Check(capturedLogs.Contains("tool_audit") && capturedLogs.Contains("p4-audit-source"),
         "logs include redacted audit summary");
-    Check(!capturedLogs.Contains(readSecret) && !capturedLogs.Contains(writeSecret) &&
-        !capturedLogs.Contains(viewerSecret) && !capturedLogs.Contains(viewerWriteSecret) &&
+    Check(!capturedLogs.Contains(editorSecret) && !capturedLogs.Contains(editorAltSecret) &&
+        !capturedLogs.Contains(viewerSecret) && !capturedLogs.Contains(outsiderSecret) &&
         !capturedLogs.Contains(markerText) &&
         !capturedLogs.Contains("交付成果") && !capturedLogs.Contains("CLI Task") && !capturedLogs.Contains("CLI Renamed"),
         "logs exclude credentials and full business parameters");
-    passed.Add("PASS 1.3 audit records actor, token, project, tool, source and result; logs/audit redact credentials and full payloads");
+    passed.Add("PASS 1.3 audit records actor, token, targeted project, tool, source and result; logs/audit redact credentials and full payloads");
 
     // Revocation: token is rejected on next call even with a valid browser cookie.
-    var revokeRead = await Api(editorHttp, baseUrl, "DELETE", $"/api/tokens/{readTokenId}");
+    var revokeRead = await Api(viewerHttp, baseUrl, "DELETE", $"/api/tokens/{viewerTokenId}");
     Check(revokeRead["revokedAt"] != null, "token revocation recorded");
-    var revokeAgain = await Api(editorHttp, baseUrl, "DELETE", $"/api/tokens/{readTokenId}");
+    var revokeAgain = await Api(viewerHttp, baseUrl, "DELETE", $"/api/tokens/{viewerTokenId}");
     Check(revokeAgain["revokedAt"] != null, "revocation idempotent");
-    var revokedWithCookie = await McpPost(editorHttp, baseUrl, readSecret,
+    var revokedWithCookie = await McpPost(viewerHttp, baseUrl, viewerSecret,
         new JsonObject
         {
             ["jsonrpc"] = "2.0", ["id"] = 1, ["method"] = "tools/call",
@@ -805,17 +845,17 @@ try
         }, "p4-revoked-source");
     Check(revokedWithCookie.Status == 401 && revokedWithCookie.Text.Contains("token_revoked") &&
         !revokedWithCookie.Text.Contains("Existing"), "revoked token rejected without falling back to valid cookie");
-    var revokedListed = await Api(editorHttp, baseUrl, "GET", "/api/tokens?projectId=" + devId);
-    Check(revokedListed.AsArray().Any(t => t!["id"]!.ToString() == readTokenId.ToString() && t!["revokedAt"] != null &&
-        !revokedListed.ToJsonString().Contains(readSecret)), "revoked token visible without plaintext");
+    var revokedListed = await Api(viewerHttp, baseUrl, "GET", "/api/tokens");
+    Check(revokedListed.AsArray().Any(t => t!["id"]!.ToString() == viewerTokenId.ToString() && t!["revokedAt"] != null &&
+        !revokedListed.ToJsonString().Contains(viewerSecret)), "revoked token visible without plaintext");
     await using (var afterRevokeDb = new ProjectsDb(dbOptions))
     {
         var revokedAudit = await afterRevokeDb.ToolInvocations.AsNoTracking()
-            .Where(r => r.TokenId == readTokenId && r.Result == "token_revoked").ToListAsync();
-        Check(revokedAudit.Count >= 1 && revokedAudit.Any(r => r.UserId == editorId && r.ProjectId == devId &&
+            .Where(r => r.TokenId == viewerTokenId && r.Result == "token_revoked").ToListAsync();
+        Check(revokedAudit.Count >= 1 && revokedAudit.Any(r => r.UserId == viewerId && r.ProjectId == devId &&
             r.Tool == "query_items" && r.Source == "p4-revoked-source" && !r.Success), "revoked attempt audited");
     }
-    var cliRevoked = RunCli(cliPath, repoRoot, ["list_projects", "--url", baseUrl, "--json"], readSecret + "\n", null);
+    var cliRevoked = RunCli(cliPath, repoRoot, ["list_projects", "--url", baseUrl, "--json"], viewerSecret + "\n", null);
     Check(cliRevoked.ExitCode != 0 && JsonNode.Parse(cliRevoked.Stdout)!["error"]!["code"]!.ToString() == "token_revoked",
         $"CLI revoked token mismatch: {cliRevoked.ExitCode} {cliRevoked.Stdout} {cliRevoked.Stderr}");
     passed.Add("PASS 1.1/1.2 revoked token rejects next MCP/CLI call even with valid cookie and is audited without fallback");
@@ -823,15 +863,18 @@ try
     // Backup/restore verifies token and audit storage plus existing work item data.
     var backupPath = Path.Combine(folder.FullName, "backup", "projects-before-revoke.db");
     Check(ProjectsHost.RunDatabaseTool(["--backup", dbFile, backupPath]) == 0, "backup tool succeeds");
-    var writeRevoke = await Api(editorHttp, baseUrl, "DELETE", $"/api/tokens/{writeTokenId}");
-    Check(writeRevoke["revokedAt"] != null, "write token revoked after backup");
-    var revokedWriteCall = await McpPost(mcp, baseUrl, writeSecret,
+    var writeRevoke = await Api(editorHttp, baseUrl, "DELETE", $"/api/tokens/{editorTokenId}");
+    Check(writeRevoke["revokedAt"] != null, "editor token revoked after backup");
+    var revokedWriteCall = await McpPost(mcp, baseUrl, editorSecret,
         new JsonObject
         {
             ["jsonrpc"] = "2.0", ["id"] = 1, ["method"] = "tools/call",
             ["params"] = new JsonObject { ["name"] = "query_items", ["arguments"] = new JsonObject { ["projectId"] = devId, ["query"] = new JsonObject() } }
         }, "p4-mcp-client");
-    Check(revokedWriteCall.Status == 401 && revokedWriteCall.Text.Contains("token_revoked"), "write token revoked before restore");
+    Check(revokedWriteCall.Status == 401 && revokedWriteCall.Text.Contains("token_revoked"), "editor token revoked before restore");
+    var siblingStillWorks = RequireOk(await CallTool(mcp, baseUrl, editorAltSecret, "list_projects",
+        new Dictionary<string, object?>(), "p4-mcp-client"), "sibling token");
+    Check(siblingStillWorks["projects"]!.AsArray().Count > 0, "revoking one token leaves the account's other token usable");
     var restoredDb = Path.Combine(folder.FullName, "restored", "projects.db");
     Check(ProjectsHost.RunDatabaseTool(["--restore", backupPath, restoredDb]) == 0, "restore tool succeeds");
     await host.StopAsync();
@@ -839,11 +882,11 @@ try
     await restoredHost.StartAsync();
     var restoredRoot = restoredHost.Urls.Single();
     using var restoredMcp = new HttpClient();
-    var restoredList = await CallTool(restoredMcp, restoredRoot, writeSecret, "list_projects",
+    var restoredList = await CallTool(restoredMcp, restoredRoot, editorSecret, "list_projects",
         new Dictionary<string, object?>(), "p4-restored");
     Check(RequireOk(restoredList, "restored token")["projects"]!.AsArray().Any(p => p!["id"]!.ToString() == devId.ToString()),
         "backup keeps active token usable after restore");
-    var restoredItemGet = RequireOk(await CallTool(restoredMcp, restoredRoot, writeSecret, "get_item",
+    var restoredItemGet = RequireOk(await CallTool(restoredMcp, restoredRoot, editorSecret, "get_item",
         new Dictionary<string, object?> { ["projectId"] = devId, ["itemId"] = seededId }, "p4-restored"), "restored item");
     Check(restoredItemGet["title"]!.ToString() == "Existing Task", "restore preserves item and fields");
     using var restoredOwner = Client(restoredRoot);
@@ -853,7 +896,7 @@ try
     await using (var restoredDbConn = new ProjectsDb(new DbContextOptionsBuilder<ProjectsDb>()
         .UseSqlite($"Data Source={restoredDb};Pooling=false").Options))
     {
-        Check(await restoredDbConn.ToolTokens.CountAsync() == 5 &&
+        Check(await restoredDbConn.ToolTokens.CountAsync() == 4 &&
             await restoredDbConn.ToolInvocations.CountAsync() > 12, "restore preserves token and audit storage");
     }
     await restoredHost.StopAsync();

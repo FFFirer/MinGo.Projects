@@ -43,8 +43,7 @@ export type ViewConfig = {
 export type ViewIssue = { path: string; code: string; fieldId: string | null; fieldType: string | null }
 export type SavedView = { id: string; projectId: string; name: string; config: ViewConfig; issues: ViewIssue[] }
 export type ToolToken = {
-  id: string; projectId: string; projectName: string; scope: "read" | "write"
-  name: string; prefix: string; createdAt: string; revokedAt: string | null
+  id: string; name: string; prefix: string; createdAt: string; revokedAt: string | null
 }
 export type IssuedToolToken = ToolToken & { token: string }
 export type ItemQuery = {
@@ -132,8 +131,7 @@ const errorText: Record<string, string> = {
   parent_cycle: "父子关系不能形成循环。",
   invalid_comment: "评论内容不能为空且不能超过 10000 个字符。",
   token_not_allowed: "工具令牌不能用于浏览器接口，请使用登录会话。",
-  token_not_found: "工具令牌不存在或不属于当前账户。",
-  invalid_scope: "令牌范围只能是只读或读写。"
+  token_not_found: "工具令牌不存在或不属于当前账户。"
 }
 
 export function errorMessage(error: unknown): string {
@@ -193,10 +191,8 @@ export const api = {
   createUser: (input: { username: string; displayName: string; password: string }) =>
     send<User>("POST", "/api/users", input),
 
-  listTokens: (projectId?: string) =>
-    request<ToolToken[]>("/api/tokens" + (projectId ? `?projectId=${encodeURIComponent(projectId)}` : "")),
-  createToken: (projectId: string, scope: "read" | "write", name?: string) =>
-    send<IssuedToolToken>("POST", "/api/tokens", { projectId, scope, name }),
+  listTokens: () => request<ToolToken[]>("/api/tokens"),
+  createToken: (name?: string) => send<IssuedToolToken>("POST", "/api/tokens", { name }),
   revokeToken: (tokenId: string) => send<ToolToken>("DELETE", `/api/tokens/${tokenId}`),
 
   listProjects: (archived = false) => request<Project[]>(base() + `?archived=${archived}`),
