@@ -122,3 +122,13 @@ node tests/e2e/run.mjs -> P5 unit 与全部 P5/P2/P3 浏览器回归通过（含
 验证：`pnpm --dir web build`、`openspec validate --all --strict`（57/57）、`dotnet run --project tests/P1`、P2、P3 均通过。完整浏览器回归通过；新增 P1-05 用例覆盖跨页首项、往返无跳过、游标及查询参数连续、结果首尾禁用、403 清除旧详情，并追加正文草稿取消/确认导航检查。响应式详情回归覆盖 1440×900、390×844，截图见 [桌面详情](p5-screenshots/1440x900-detail-light.png)、[手机详情](p5-screenshots/390x844-detail-light.png)；已检查手机截图按钮完整可见。
 
 P1-05 已于 2026-12-22 归档，6/6 任务完成，主规格 `item-navigation` 已同步；材料见 [归档目录](../../openspec/changes/archive/2026-12-22-p5-p1-item-navigation/)。
+
+## 归档快捷撤销（P1-09）
+
+2026-12-22：归档轻提示提供 10 秒「撤销」，复用公共 ToastHost。工作区持有归档响应快照，使用该编号及版本调用恢复接口，防重复提交，完成后按当前查询重载。关闭详情仍可撤销，离开工作区清理提示。失败提示刷新并重查，不重提最新版本或强制覆盖。
+
+验证：`pnpm --dir web build`、`openspec validate --all --strict`（57/57）、`dotnet run --project tests/P2`、`dotnet run --project tests/P3` 均通过。完整 `node tests/e2e/run.mjs` 回归通过；新增用例覆盖归档响应 If-Match、关闭详情后撤销、单次恢复及按钮禁用、原编号保留、真实服务端 412 冲突、模拟 403 恢复拒绝。补充当前筛选变化后再次运行完整浏览器套件，退出码 0。P3 覆盖真实授权及撤销成员访问。沿用现有恢复接口，无服务端契约修改。
+
+响应式和主题沿用完整浏览器套件检查（1440×900、1280×720、390×844、浅/深色及减少动画）；本项未新增独立截图。现有截图位于 `docs/quality/p5-screenshots/`。
+
+P1-09 已于 2026-12-22 归档，6/6 任务完成，主规格 archive-undo 已同步；材料见 [归档目录](../../openspec/changes/archive/2026-12-22-p5-p1-archive-undo/)。

@@ -14,7 +14,7 @@ import { TableView } from "./TableView"
 import { TimelineView } from "./TimelineView"
 import { Toolbar } from "./Toolbar"
 import { ViewSettingsDialog } from "./ViewSettingsDialog"
-import { ConfirmDialog, ErrorState, Spinner } from "./ui"
+import { ConfirmDialog, ErrorState, Spinner, notify, dismissToast } from "./ui"
 import {
   cloneConfig, normalizeConfig, queryFromConfig, replaceFieldEverywhere
 } from "./query"
@@ -679,6 +679,31 @@ export function WorkspacePage() {
     await runBaseQuery(p.id, v.id, cfg, cfg.layout)
   }
 
+  const archiveToasts = new Set<number>()
+  let undoActive = true
+  onCleanup(() => {
+    undoActive = false
+    archiveToasts.forEach(dismissToast)
+  })
+
+  function offerArchiveUndo(archived: Item) {
+    const projectId = project()!.id
+    const toastId = notify("工作项已归档", 10000, { label: "撤销", run: async () => {
+      if (!undoActive || project()?.id !== projectId) return
+      try {
+        const restored = await api.archiveItem(projectId, archived.id, false, archived.version)
+        if (!undoActive || project()?.id !== projectId) return
+        await itemChanged(restored)
+        notify("工作项已恢复")
+      } catch (e) {
+        if (!undoActive || project()?.id !== projectId) return
+        setError(`撤销归档失败：${errorMessage(e)} 请刷新后重试。`)
+        reloadData()
+      } finally { archiveToasts.delete(toastId) }
+    } })
+    archiveToasts.add(toastId)
+  }
+
   async function itemChanged(saved: Item) {
     const p = project(), v = currentView(), cfg = config()
     if (!p || !v || !cfg) return
@@ -921,7 +946,7 @@ export function WorkspacePage() {
           canWrite={canWrite()}
           canPrevious={adjacentAvailable(-1)} canNext={adjacentAvailable(1)}
           onNavigate={direction => void navigateItem(direction)}
-          onClose={closeDetail} onItemChange={itemChanged} onError={setError}
+          onClose={closeDetail} onArchived={offerArchiveUndo} onItemChange={itemChanged} onError={setError}
           onDraftChange={setDetailDraft} />
       </Show>
       <Show when={viewSettingsOpen() && project() && config()}>

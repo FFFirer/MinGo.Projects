@@ -206,6 +206,7 @@ export function DetailDrawer(props: {
   onNavigate?: (direction: -1 | 1) => void
   onClose: () => void
   onItemChange: (item: Item) => void
+  onArchived: (item: Item) => void
   onError: (message: string) => void
   onDraftChange?: (dirty: boolean) => void
 }) {
@@ -365,7 +366,8 @@ export function DetailDrawer(props: {
       const archive = !props.item.isArchived
       const saved = await api.archiveItem(props.project.id, props.item.id, archive, props.item.version)
       onSaved(saved)
-      notify(archive ? "工作项已归档" : "工作项已恢复")
+      if (archive) props.onArchived(saved)
+      else notify("工作项已恢复")
     } catch (e) {
       if (e instanceof ApiError && e.status === 412 && e.detail) {
         handleConflict(`${props.item.isArchived ? "恢复" : "归档"}工作项`, e.detail as Item, "archive")

@@ -43,7 +43,8 @@ export function ErrorState(props: {
   </section>
 }
 
-type ToastItem = { id: number; message: string }
+type ToastAction = { label: string; run: () => Promise<void> }
+type ToastItem = { id: number; message: string; action?: ToastAction; busy?: boolean }
 const [toasts, setToasts] = createSignal<ToastItem[]>([])
 let toastSeq = 0
 
@@ -51,17 +52,28 @@ export function dismissToast(id: number) {
   setToasts(old => old.filter(item => item.id !== id))
 }
 
-export function notify(message: string, duration = 2600) {
+export function notify(message: string, duration = 2600, action?: ToastAction) {
   const id = ++toastSeq
-  setToasts(old => [...old.slice(-3), { id, message }])
+  setToasts(old => [...old.slice(-3), { id, message, action }])
   window.setTimeout(() => dismissToast(id), duration)
   return id
+}
+
+async function runToastAction(id: number) {
+  const toast = toasts().find(item => item.id === id)
+  if (!toast?.action || toast.busy) return
+  setToasts(old => old.map(item => item.id === id ? { ...item, busy: true } : item))
+  try { await toast.action.run() } finally { dismissToast(id) }
 }
 
 export function ToastHost() {
   return <div class="toast-host" aria-live="polite" aria-atomic="false">
     <For each={toasts()}>{toast => <div class="toast" role="status" data-toast-id={toast.id}>
       <span>{createElement(CheckCircle2)}{toast.message}</span>
+      <Show when={toast.action}>
+        <button type="button" class="btn btn-small" disabled={toast.busy}
+          onClick={() => void runToastAction(toast.id)}>{toast.busy ? "处理中…" : toast.action!.label}</button>
+      </Show>
       <button type="button" class="icon-btn" aria-label="关闭提示" onClick={() => dismissToast(toast.id)}>
         {createElement(X)}
       </button>
