@@ -337,8 +337,6 @@ export function Toolbar(props: {
                   closeMobileTools(false); props.onOpenProjectSettings()
                 }}>{createElement(Settings)}项目设置</button>
               </div>
-              <button type="button" class="icon-btn close-popover" aria-label="关闭视图工具"
-                onClick={() => closeMobileTools()}>{createElement(X)}</button>
             </div>
           </Show>
         </div>
