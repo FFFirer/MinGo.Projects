@@ -41,6 +41,8 @@ public class WorkItem
     public string Rank { get; set; } = "";
     public Guid? ParentId { get; set; }
     public bool IsArchived { get; set; }
+    public DateTime? TrashedAt { get; set; }
+    public Guid? TrashedById { get; set; }
     public long Version { get; set; } = 1;
     public DateTime CreatedAt { get; init; } = DateTime.UtcNow;
     public List<FieldValue> Values { get; } = [];

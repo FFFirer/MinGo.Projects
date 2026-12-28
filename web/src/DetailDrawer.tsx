@@ -9,7 +9,7 @@ import {
 import { MarkdownEditor } from "./MarkdownEditor"
 import { renderMarkdown } from "./markdown"
 import { displayFieldValue, fieldValue } from "./query"
-import { ConfirmDialog, isImeEvent, notify } from "./ui"
+import { ConfirmDialog, isImeEvent } from "./ui"
 
 function hasValue(value: unknown): boolean {
   return value !== undefined && value !== null && value !== "" && !(Array.isArray(value) && value.length === 0)
@@ -206,7 +206,10 @@ export function DetailDrawer(props: {
   onNavigate?: (direction: -1 | 1) => void
   onClose: () => void
   onItemChange: (item: Item) => void
-  onArchived: (item: Item) => void
+  canChangeLifecycle: boolean
+  onToggleArchive: (item: Item) => Promise<void>
+  canTrash: boolean
+  onTrash: (item: Item) => Promise<void>
   onError: (message: string) => void
   onDraftChange?: (dirty: boolean) => void
 }) {
@@ -360,14 +363,10 @@ export function DetailDrawer(props: {
   }
 
   async function toggleArchive() {
-    if (!props.canWrite || busy() || conflict()) return
+    if (!props.canChangeLifecycle || busy() || conflict()) return
     setBusy(true); setLocalError("")
     try {
-      const archive = !props.item.isArchived
-      const saved = await api.archiveItem(props.project.id, props.item.id, archive, props.item.version)
-      onSaved(saved)
-      if (archive) props.onArchived(saved)
-      else notify("工作项已恢复")
+      await props.onToggleArchive(props.item)
     } catch (e) {
       if (e instanceof ApiError && e.status === 412 && e.current) {
         handleConflict(`${props.item.isArchived ? "恢复" : "归档"}工作项`, e.current as Item, "archive")
@@ -516,10 +515,16 @@ export function DetailDrawer(props: {
             <Show when={props.canWrite && !bodyEditing()}>
               <div class="row-actions">
                 <button type="button" class="btn" onClick={beginBodyEdit}>{createElement(Pencil)}编辑正文</button>
-                <button type="button" class="btn" disabled={busy() || !!conflict()} onClick={() => void toggleArchive()}>
-                  {createElement(props.item.isArchived ? ArchiveRestore : Archive)}
-                  {props.item.isArchived ? "恢复工作项" : "归档工作项"}
-                </button>
+                <Show when={props.canChangeLifecycle}>
+                  <button type="button" class="btn" disabled={busy() || !!conflict()} onClick={() => void toggleArchive()}>
+                    {createElement(props.item.isArchived ? ArchiveRestore : Archive)}
+                    {props.item.isArchived ? "恢复工作项" : "归档工作项"}
+                  </button>
+                </Show>
+                <Show when={props.canTrash && !props.item.parentId && !comments().length && !runs().length}>
+                  <button type="button" class="btn" disabled={busy() || hasBusinessDraft()}
+                    onClick={() => void props.onTrash(props.item)}>移到回收站</button>
+                </Show>
               </div>
             </Show>
           </section>

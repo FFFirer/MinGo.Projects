@@ -10,6 +10,10 @@ type CellError = { itemId: string; column: string; message: string; conflict?: b
 
 export function TableView(props: {
   canWrite: boolean
+  canChangeLifecycle: boolean
+  onToggleArchive: (item: Item) => Promise<void>
+  canTrash: boolean
+  onTrash: (item: Item) => Promise<void>
   project: Project
   config: ViewConfig
   members: Member[]
@@ -376,6 +380,18 @@ export function TableView(props: {
                               }}>
                               打开详情
                             </button>
+                            <Show when={props.canChangeLifecycle}>
+                              <button type="button" class="menu-item" role="menuitem"
+                                onClick={() => { setRowMenu(null); void props.onToggleArchive(item()) }}>
+                                {item().isArchived ? "恢复工作项" : "归档工作项"}
+                              </button>
+                            </Show>
+                            <Show when={props.canTrash && !item().parentId}>
+                              <button type="button" class="menu-item" role="menuitem"
+                                onClick={() => { setRowMenu(null); void props.onTrash(item()) }}>
+                                移到回收站
+                              </button>
+                            </Show>
                           </AnchoredMenu>
                         </Show>
                       </div>

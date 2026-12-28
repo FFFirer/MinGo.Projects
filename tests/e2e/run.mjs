@@ -2933,7 +2933,7 @@ async function scenarioAnchoredMenu(page) {
       check(geometry.outsideTable && geometry.extendsBelow && geometry.withinViewport && geometry.hit,
         `menu escapes clipping and remains clickable: ${width}/${theme} ${JSON.stringify(geometry)}`)
       await page.keyboard.press("End")
-      check(await menu.getByRole("menuitem", { name: "打开详情" }).evaluate(el => el === document.activeElement), "End focuses last item")
+      check(await menu.getByRole("menuitem").last().evaluate(el => el === document.activeElement), "End focuses last item")
       await page.keyboard.press("Escape")
       await menu.waitFor({ state: "detached" })
       check(await trigger.evaluate(el => el === document.activeElement), "Escape restores trigger focus")
@@ -2985,6 +2985,102 @@ async function scenarioAnchoredMenu(page) {
   console.log("PASS anchored table menu: clipping/hit testing, themes, desktop/phone/touch, flip/resize, keyboard/focus, edit/detail, outside click and scroll")
 }
 
+async function scenarioWorkItemRemoval(page) {
+  const project = await createProject("工作项退出流程", ["Todo", "Canceled"])
+  const [table] = (await api("GET", `/${project.id}/views`)).filter(view => view.config.layout === "table")
+  const item = await createItem(project.id, "误建需求", "保留正文")
+  const itemPath = `/${project.id}/items/${item.id}`
+  const trashPath = `/${project.id}/trash`
+  const viewPath = `/projects/${project.id}/views/${table.id}`
+  const state = project.fields.find(field => field.key === "status")
+  const canceled = state.choices.find(choice => choice.name === "Canceled")
+  await api("PUT", `${itemPath}/fields/${state.id}`, { value: canceled.id }, item.version)
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await openView(page, project.id, table.id)
+  const trigger = page.getByRole("button", { name: "更多操作 误建需求" })
+  await trigger.click()
+  await page.getByRole("menuitem", { name: "归档工作项" }).click()
+  await trigger.waitFor({ state: "detached" })
+  await page.getByLabel("搜索工作项").fill("无匹配项")
+  await page.getByRole("button", { name: "撤销", exact: true }).click()
+  await page.getByRole("status").filter({ hasText: "工作项已恢复，当前视图未显示该工作项" }).waitFor()
+  await page.getByLabel("搜索工作项").fill("")
+  await trigger.waitFor()
+  const restored = await api("GET", itemPath)
+  check(restored.number === item.number && restored.values.some(value => value.choiceId === canceled.id),
+    "archive undo preserves number and canceled status")
+
+  const other = await loginFreshPage("owner", "secret")
+  try {
+    await other.page.goto(`${webBase}${viewPath}/${item.id}`)
+    await other.page.getByRole("dialog", { name: "工作项详情" }).waitFor()
+    await trigger.click()
+    await page.getByRole("menuitem", { name: "移到回收站" }).click()
+    const dialog = page.getByRole("alertdialog", { name: "移到回收站" })
+    check((await dialog.innerText()).includes(`#${item.number} ${item.title}`), "confirm shows item number and title")
+    await dialog.getByRole("button", { name: "移到回收站", exact: true }).click()
+    await trigger.waitFor({ state: "detached" })
+    await other.page.getByRole("button", { name: "打开回收站" }).waitFor()
+    check(!(await api("GET", `/${project.id}/items`)).some(row => row.id === item.id), "trash excluded from active list")
+    check((await api("GET", itemPath, undefined, undefined, 409)).code === "item_trashed", "original link reports trash")
+    await other.page.getByRole("button", { name: "打开回收站" }).click()
+    await other.page.getByRole("button", { name: `恢复工作项 #${item.number} ${item.title}` }).click()
+    await trigger.waitFor()
+  } finally { await other.ctx.close() }
+
+  const latest = await api("GET", itemPath)
+  const archived = await api("POST", `${itemPath}/archive`, {}, latest.version)
+  await api("POST", `${itemPath}/trash`, {}, latest.version, 412)
+  const trashed = await api("POST", `${itemPath}/trash`, {}, archived.version)
+  check(!(await api("GET", `/${project.id}/items?archived=true`)).some(row => row.id === item.id),
+    "trashed archive excluded from archive list")
+  await api("POST", `${trashPath}/${item.id}/restore`, {}, archived.version, 412)
+
+  const foreign = await createProject("工作项退出隔离", ["Todo"])
+  await api("POST", `/${foreign.id}/trash/${item.id}/restore`, {}, trashed.version, 404)
+  await createUserApi("trash-editor")
+  await addMemberApi(project.id, "trash-editor", "Editor")
+  const ownerCookie = apiCookie
+  try {
+    await authApi("/api/v1/auth/login", { username: "trash-editor", password: "secret" })
+    await api("GET", trashPath, undefined, undefined, 403)
+    await api("POST", `${trashPath}/${item.id}/restore`, {}, trashed.version, 403)
+  } finally { apiCookie = ownerCookie }
+  const fromTrash = await api("POST", `${trashPath}/${item.id}/restore`, {}, trashed.version)
+  check(fromTrash.isArchived && fromTrash.body === item.body && fromTrash.number === item.number,
+    "archived item recovers to archive with original content")
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await openView(page, project.id, table.id)
+  await page.getByLabel("归档查询").check()
+  await trigger.click()
+  await page.getByRole("menuitem", { name: "恢复工作项" }).click()
+  await trigger.waitFor({ state: "detached" })
+  await page.getByLabel("归档查询").uncheck()
+  await trigger.waitFor()
+
+  const parent = await createItem(project.id, "竞态父项")
+  const child = await createItem(project.id, "竞态子项")
+  const itemsPath = `/${project.id}/items`
+  const results = await Promise.all([
+    fetch(`${apiBase}${itemsPath}/${parent.id}/trash`, {
+      method: "POST", headers: { Cookie: apiCookie, "If-Match": `"${parent.version}"` }
+    }),
+    fetch(`${apiBase}${itemsPath}/${child.id}`, {
+      method: "PATCH", headers: { Cookie: apiCookie, "Content-Type": "application/json", "If-Match": `"${child.version}"` },
+      body: JSON.stringify({ parentId: parent.id })
+    })
+  ])
+  check(results.filter(result => result.ok).length === 1, "only one competing delete or link can commit")
+  check(results[0].ok ? results[1].status === 400 : results[0].status === 409, "losing operation reports eligibility")
+
+  const discussed = await createItem(project.id, "已有讨论")
+  await api("POST", `${itemsPath}/${discussed.id}/comments`, { body: "保留讨论" })
+  const rejected = await api("POST", `${itemsPath}/${discussed.id}/trash`, {}, discussed.version, 409)
+  check(rejected.code === "item_has_comments", "discussed items cannot move to trash")
+  console.log("PASS work item removal: mobile menu, archive undo, live isolation, trash recovery, eligibility, roles and versions")
+}
+
 async function main() {
   execFileSync(process.execPath, [path.join(root, "tests", "unit", "p5.mjs")], { cwd: root, stdio: "inherit" })
   await setup()
@@ -2995,6 +3091,10 @@ async function main() {
       await scenarioAnchoredMenu(page)
       return
     }
+    if (process.argv.includes("--work-item-removal")) {
+      await scenarioWorkItemRemoval(page)
+      return
+    }
     await scenarioShell(page)
     await scenarioP5ThemeAndPersonal()
     await scenarioP5SettingsAdmin(page)
@@ -3002,6 +3102,7 @@ async function main() {
     await scenarioP5HomeNav(page)
     await scenarioP5TableEditing(page)
     await scenarioAnchoredMenu(page)
+    await scenarioWorkItemRemoval(page)
     await scenarioP5BoardQuickCreate(page)
     await scenarioP5ItemNavigation(page)
     await scenarioP5DetailMarkdownKeyboard(page)

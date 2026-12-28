@@ -91,7 +91,7 @@ public sealed class ItemService(ProjectsDb db, CurrentUser current, ProjectEvent
                     if (!patch.ParentId.TryGetGuid(out var parentId) || parentId == item.Id)
                         throw new Fault("invalid_parent");
                     var target = await db.Items.AsNoTracking()
-                        .SingleOrDefaultAsync(i => i.ProjectId == p.Id && i.Id == parentId)
+                        .SingleOrDefaultAsync(i => i.ProjectId == p.Id && i.Id == parentId && i.TrashedAt == null)
                         ?? throw new Fault("invalid_parent");
                     var cursor = target.ParentId;
                     var guard = 0;
@@ -125,6 +125,59 @@ public sealed class ItemService(ProjectsDb db, CurrentUser current, ProjectEvent
             return Task.CompletedTask;
         }, allowArchived: true);
 
+    public async Task<TrashedItemDto[]> ListTrash(Guid projectId)
+    {
+        await access.RequireProjectRole(projectId, "Owner");
+        return await db.Items.AsNoTracking().Where(i => i.ProjectId == projectId && i.TrashedAt != null)
+            .OrderByDescending(i => i.TrashedAt).ThenByDescending(i => i.Number)
+            .Select(i => new TrashedItemDto(i.Id, i.Number, i.Title, i.IsArchived, i.Version, i.TrashedAt!.Value))
+            .ToArrayAsync();
+    }
+
+    public async Task CheckTrashEligibility(Guid projectId, Guid id)
+    {
+        await access.RequireProjectRole(projectId, "Owner");
+        if (await db.Projects.AnyAsync(p => p.Id == projectId && p.ArchivedAt != null))
+            throw new Fault("project_archived", 409);
+        await EnsureTrashEligible(await Find(projectId, id));
+    }
+
+    public Task<ItemDto> ChangeTrash(Guid projectId, Guid id, string? tag, bool trash) =>
+        Write(projectId, async project =>
+        {
+            var item = await Find(projectId, id, includeTrashed: true);
+            ValidateVersion(item, tag);
+            var previous = item.TrashedAt;
+            if (trash)
+            {
+                if (item.TrashedAt != null) throw new Fault("item_trashed", 409);
+                await EnsureTrashEligible(item);
+                item.TrashedAt = DateTime.UtcNow;
+                item.TrashedById = current.UserId ?? throw new Fault("unauthorized", 401);
+            }
+            else
+            {
+                if (item.TrashedAt == null) throw new Fault("item_not_trashed", 409);
+                item.TrashedAt = null;
+                item.TrashedById = null;
+            }
+            item.Version++;
+            LogActivity(project, id, trash ? "item.trashed" : "item.recovered", "trashedAt", null,
+                previous, item.TrashedAt, trash ? "移到回收站" : "从回收站恢复");
+            return Map(item) with { TrashedAt = item.TrashedAt };
+        }, requiredRole: "Owner");
+
+    private async Task EnsureTrashEligible(WorkItem item)
+    {
+        if (item.ParentId != null || await db.Items.AnyAsync(i => i.ProjectId == item.ProjectId && i.ParentId == item.Id))
+            throw new Fault("item_has_hierarchy", 409);
+        if (await db.Comments.AnyAsync(c => c.ProjectId == item.ProjectId && c.WorkItemId == item.Id))
+            throw new Fault("item_has_comments", 409);
+        if (await db.IssueMappings.AnyAsync(m => m.ProjectId == item.ProjectId && m.WorkItemId == item.Id) ||
+            await db.ExternalRuns.AnyAsync(r => r.ProjectId == item.ProjectId && r.WorkItemId == item.Id))
+            throw new Fault("item_has_external_links", 409);
+    }
+
     public Task<ItemDto> Set(Guid projectId, Guid id, Guid fieldId, string? tag, JsonElement? value) =>
         Update(projectId, id, tag, async (p, item) =>
         {
@@ -148,8 +201,7 @@ public sealed class ItemService(ProjectsDb db, CurrentUser current, ProjectEvent
     public Task<ItemDto> Move(Guid projectId, Guid itemId, string? etag, MoveRequest input) => Write(projectId, async p =>
     {
         var item = await Find(projectId, itemId);
-        if (string.IsNullOrWhiteSpace(etag)) throw new Fault("version_required", 428);
-        if (etag != Tag(item.Version)) throw new Fault("version_conflict", 412) { Detail = Map(item) };
+        ValidateVersion(item, etag);
         if (item.IsArchived) throw new Fault("item_archived", 409);
 
         var field = FieldById(p, input.FieldId);
@@ -191,7 +243,7 @@ public sealed class ItemService(ProjectsDb db, CurrentUser current, ProjectEvent
         var rank = RankBetween(lower, upper);
         if (rank == null)
         {
-            var all = await db.Items.Where(i => i.ProjectId == projectId).ToListAsync();
+            var all = await db.Items.Where(i => i.ProjectId == projectId && i.TrashedAt == null).ToListAsync();
             RebalanceRanks(all);
             target = active.Where(InTarget).OrderBy(i => i.Rank, StringComparer.Ordinal).ThenBy(i => i.Id).ToList();
             lower = insertIndex > 0 ? target[insertIndex - 1].Rank : null;
@@ -229,8 +281,7 @@ public sealed class ItemService(ProjectsDb db, CurrentUser current, ProjectEvent
     public Task<CommentDto> AddComment(Guid projectId, Guid itemId, NewComment input) =>
         Write(projectId, async p =>
         {
-            var item = await db.Items.SingleOrDefaultAsync(i => i.Id == itemId && i.ProjectId == projectId)
-                ?? throw new Fault("item_not_found", 404);
+            var item = await Find(projectId, itemId);
             if (item.IsArchived) throw new Fault("item_archived", 409);
             var body = input.Body?.Trim() ?? "";
             if (body.Length is < 1 or > 10_000) throw new Fault("invalid_comment");
@@ -257,15 +308,25 @@ public sealed class ItemService(ProjectsDb db, CurrentUser current, ProjectEvent
             x.a.Field, x.a.FieldId, ParseNullableJson(x.a.OldValueJson), ParseNullableJson(x.a.NewValueJson),
             x.a.Summary, x.a.CreatedAt)).ToArray();
     }
-    private async Task<WorkItem> Find(Guid projectId, Guid id) =>
-        await Items(projectId).SingleOrDefaultAsync(i => i.Id == id) ?? throw new Fault("item_not_found", 404);
+    private async Task<WorkItem> Find(Guid projectId, Guid id, bool includeTrashed = false)
+    {
+        var item = await Items(projectId, includeTrashed: true).SingleOrDefaultAsync(i => i.Id == id)
+            ?? throw new Fault("item_not_found", 404);
+        if (!includeTrashed && item.TrashedAt != null) throw new Fault("item_trashed", 409);
+        return item;
+    }
+
+    private static void ValidateVersion(WorkItem item, string? etag)
+    {
+        if (string.IsNullOrWhiteSpace(etag)) throw new Fault("version_required", 428);
+        if (etag != Tag(item.Version)) throw new Fault("version_conflict", 412) { Detail = Map(item) };
+    }
 
     private Task<ItemDto> Update(Guid projectId, Guid id, string? etag, Func<Project, WorkItem, Task> change,
         bool allowArchived = false) => Write(projectId, async p =>
     {
         var item = await Find(projectId, id);
-        if (string.IsNullOrWhiteSpace(etag)) throw new Fault("version_required", 428);
-        if (etag != Tag(item.Version)) throw new Fault("version_conflict", 412) { Detail = Map(item) };
+        ValidateVersion(item, etag);
         if (!allowArchived && item.IsArchived) throw new Fault("item_archived", 409);
         await change(p, item);
         item.Version++;
@@ -330,7 +391,7 @@ public sealed class ItemService(ProjectsDb db, CurrentUser current, ProjectEvent
 
     private async Task RequireItemInProject(Guid projectId, Guid itemId)
     {
-        if (!await db.Items.AnyAsync(i => i.Id == itemId && i.ProjectId == projectId))
+        if (!await db.Items.AnyAsync(i => i.Id == itemId && i.ProjectId == projectId && i.TrashedAt == null))
             throw new Fault("item_not_found", 404);
     }
 

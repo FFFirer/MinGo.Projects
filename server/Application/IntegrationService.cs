@@ -194,11 +194,11 @@ public sealed class IntegrationService(ProjectsDb db, CurrentUser current, Proje
     {
         await access.RequireProjectRole(projectId, "Viewer");
         if (itemId is Guid filterId &&
-            !await db.Items.AnyAsync(i => i.Id == filterId && i.ProjectId == projectId))
+            !await db.Items.AnyAsync(i => i.Id == filterId && i.ProjectId == projectId && i.TrashedAt == null))
             throw new Fault("item_not_found", 404);
         var query = db.ExternalRuns.AsNoTracking().Where(r => r.ProjectId == projectId);
         if (itemId is Guid id) query = query.Where(r => r.WorkItemId == id);
-        var rows = await query.Join(db.Items.AsNoTracking(), r => r.WorkItemId, i => i.Id,
+        var rows = await query.Join(db.Items.AsNoTracking().Where(i => i.TrashedAt == null), r => r.WorkItemId, i => i.Id,
                 (r, i) => new { Run = r, Title = i.Title })
             .OrderBy(x => x.Run.ReceivedAt).ThenBy(x => x.Run.Id).Take(200).ToListAsync();
         return rows.Select(x => new ExternalRunDto(x.Run.Id, x.Run.ProjectId, x.Run.WorkItemId, x.Title,
@@ -491,7 +491,7 @@ public sealed class IntegrationService(ProjectsDb db, CurrentUser current, Proje
                     if (string.IsNullOrWhiteSpace(runId) || runId.Length > 200)
                         throw new Fault("invalid_payload", 400, "runId");
                     var item = await db.Items.AsNoTracking()
-                        .SingleOrDefaultAsync(i => i.Id == workItemId.Value && i.ProjectId == projectId)
+                        .SingleOrDefaultAsync(i => i.Id == workItemId.Value && i.ProjectId == projectId && i.TrashedAt == null)
                         ?? throw new Fault("item_not_found", 404);
                     var existingRun = await db.ExternalRuns.AsNoTracking().SingleOrDefaultAsync(r =>
                         r.ProjectId == projectId && r.Source == key && r.ExternalRunId == runId);

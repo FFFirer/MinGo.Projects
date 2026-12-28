@@ -166,7 +166,8 @@ public abstract class ApplicationRules(ProjectsDb db, CurrentUser current, Proje
         i.CreatedAt, i.IsArchived, i.Version, i.Values.Where(HasValue).Select(v =>
             new ValueDto(v.FieldId, v.ChoiceId, ValueOf(v))).ToArray());
 
-    protected IQueryable<WorkItem> Items(Guid projectId) => db.Items.Where(i => i.ProjectId == projectId)
+    protected IQueryable<WorkItem> Items(Guid projectId, bool includeTrashed = false) =>
+        db.Items.Where(i => i.ProjectId == projectId && (includeTrashed || i.TrashedAt == null))
         .Include(i => i.Values).ThenInclude(v => v.Selections)
         .Include(i => i.Values).ThenInclude(v => v.Users).AsSplitQuery();
 
@@ -229,7 +230,9 @@ public abstract class ApplicationRules(ProjectsDb db, CurrentUser current, Proje
         if (result is ItemDto item)
         {
             type = "item.changed";
-            data = new
+            data = item.TrashedAt != null
+                ? new { item.Id, item.ProjectId, item.Number, item.Version, item.TrashedAt }
+                : new
             {
                 item.Id, item.ProjectId, item.Number, item.Title, item.Body, item.Rank,
                 item.ParentId, item.IsArchived, item.Version

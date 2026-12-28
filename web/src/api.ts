@@ -4,6 +4,7 @@ export type Field = {
   disabled: boolean; defaultValue: unknown; choices: Choice[]
 }
 export type Project = { id: string; name: string; description: string; archivedAt: string | null; fields: Field[] }
+export type TrashedItem = { id: string; number: number; title: string; isArchived: boolean; version: number; trashedAt: string }
 export type FieldValue = { fieldId: string; choiceId: string | null; value: unknown }
 export type Item = {
   id: string; projectId: string; number: number; rank: string; parentId?: string | null; title: string; body: string
@@ -113,6 +114,11 @@ const errorText: Record<string, string> = {
   version_required: "缺少版本信息，请重新打开工作项后再试。",
   project_archived: "项目已归档，不能执行此操作。",
   item_archived: "工作项已归档，不能编辑。",
+  item_trashed: "工作项已移到回收站。",
+  item_not_trashed: "工作项已离开回收站，请刷新列表。",
+  item_has_hierarchy: "工作项存在父子关系，可使用归档。",
+  item_has_comments: "工作项已有评论，可使用归档。",
+  item_has_external_links: "工作项已关联外部记录，可使用归档。",
   field_disabled: "该字段已停用，不能再写入。",
   status_required: "状态为必填字段，不能清除。",
   invalid_option: "选项已失效或不属于当前字段，请刷新后重试。",
@@ -284,6 +290,13 @@ export const api = {
     send<Item>("PATCH", base(projectId) + `/items/${itemId}`, patch, { version }),
   archiveItem: (projectId: string, itemId: string, archive: boolean, version: number) =>
     send<Item>("POST", base(projectId) + `/items/${itemId}/${archive ? "archive" : "restore"}`, {}, { version }),
+  checkTrashEligibility: (projectId: string, itemId: string) =>
+    request<void>(base(projectId) + `/items/${itemId}/trash-eligibility`),
+  trashItem: (projectId: string, itemId: string, version: number) =>
+    send<Item>("POST", base(projectId) + `/items/${itemId}/trash`, {}, { version }),
+  listTrash: (projectId: string) => request<TrashedItem[]>(base(projectId) + "/trash"),
+  restoreTrashedItem: (projectId: string, itemId: string, version: number) =>
+    send<Item>("POST", base(projectId) + `/trash/${itemId}/restore`, {}, { version }),
   setFieldValue: (projectId: string, itemId: string, fieldId: string, value: unknown, version: number) =>
     value === undefined
       ? send<Item>("DELETE", base(projectId) + `/items/${itemId}/fields/${fieldId}`, undefined, { version })

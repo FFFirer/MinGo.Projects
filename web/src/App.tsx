@@ -310,6 +310,10 @@ export function WorkspacePage() {
   const [viewSettingsOpen, setViewSettingsOpen] = createSignal(false)
   const [quickCreateOpen, setQuickCreateOpen] = createSignal(false)
   const [drawerItem, setDrawerItem] = createSignal<Item>()
+  const [trashedLinkId, setTrashedLinkId] = createSignal("")
+  const [pendingTrash, setPendingTrash] = createSignal<Item>()
+  const [trashing, setTrashing] = createSignal(false)
+  let checkingTrash = false
   const [repairing, setRepairing] = createSignal(false)
   const [tableDraft, setTableDraft] = createSignal(false)
   const [detailDraft, setDetailDraft] = createSignal(false)
@@ -331,6 +335,8 @@ export function WorkspacePage() {
   const currentUserId = () => auth.user()?.id
   const currentRole = () => members().find(member => member.userId === currentUserId())?.role ?? "Viewer"
   const canWrite = () => currentRole() === "Owner" || currentRole() === "Editor"
+  const canChangeLifecycle = () => canWrite() && !!project() && !project()?.archivedAt
+  const canTrash = () => currentRole() === "Owner" && canChangeLifecycle()
 
   const dirty = createMemo(() => {
     const draft = config(), saved = savedConfig()
@@ -394,6 +400,7 @@ export function WorkspacePage() {
     return { itemId, openId, pid, found }
   }, state => {
     activeItemId = state.itemId
+    if (trashedLinkId() && trashedLinkId() !== state.itemId) setTrashedLinkId("")
     if (!state.itemId) {
       if (state.openId) {
         setDrawerItem(undefined)
@@ -401,21 +408,28 @@ export function WorkspacePage() {
       }
       return
     }
-    if (state.itemId === state.openId) return
+    if (state.itemId === state.openId || state.itemId === trashedLinkId()) return
     setDrawerItem(undefined)
     if (state.pid) void fetchDrawerItem(state.itemId, state.pid)
   })
 
-  async function fetchDrawerItem(itemId: string, pid: string) {
+  async function fetchDrawerItem(itemId: string, pid: string, background = false) {
     const token = ++drawerSeq
     try {
       const item = await api.getItem(pid, itemId)
       if (token !== drawerSeq || activeItemId !== itemId) return
+      setTrashedLinkId("")
       setDrawerItem(item)
     } catch (e) {
       if (token !== drawerSeq || activeItemId !== itemId) return
-      setDrawerItem(undefined)
-      setError(errorMessage(e))
+      if (e instanceof ApiError && e.code === "item_trashed") {
+        setTrashedLinkId(itemId)
+        setDetailDraft(false)
+        setDrawerItem(undefined)
+      } else if (!background) {
+        setDrawerItem(undefined)
+        setError(errorMessage(e))
+      }
     }
   }
 
@@ -433,6 +447,8 @@ export function WorkspacePage() {
 
   function closeTransient() {
     setDrawerItem(undefined)
+    setTrashedLinkId("")
+    setPendingTrash(undefined)
     setViewSettingsOpen(false)
     setQuickCreateOpen(false)
     setRepairing(false)
@@ -492,13 +508,8 @@ export function WorkspacePage() {
       if (!refreshedProject) return
     }
     if (v.issues.length === 0) await runBaseQuery(p.id, v.id, cfg, cfg.layout)
-    const open = drawerItem()
-    if (open) {
-      try {
-        const latest = await api.getItem(p.id, open.id)
-        setDrawerItem(old => old?.id === latest.id ? latest : old)
-      } catch { /* item may no longer be visible/accessible */ }
-    }
+    if (project()?.id === projectId && activeItemId && (drawerItem() || trashedLinkId()))
+      await fetchDrawerItem(activeItemId, projectId, true)
   }
 
   function openEvents(projectId: string) {
@@ -680,6 +691,7 @@ export function WorkspacePage() {
   }
 
   const archiveToasts = new Set<number>()
+  const archivePending = new Set<string>()
   let undoActive = true
   onCleanup(() => {
     undoActive = false
@@ -691,10 +703,7 @@ export function WorkspacePage() {
     const toastId = notify("工作项已归档", 10000, { label: "撤销", run: async () => {
       if (!undoActive || project()?.id !== projectId) return
       try {
-        const restored = await api.archiveItem(projectId, archived.id, false, archived.version)
-        if (!undoActive || project()?.id !== projectId) return
-        await itemChanged(restored)
-        notify("工作项已恢复")
+        await changeArchive(archived)
       } catch (e) {
         if (!undoActive || project()?.id !== projectId) return
         setError(`撤销归档失败：${errorMessage(e)} 请刷新后重试。`)
@@ -702,6 +711,65 @@ export function WorkspacePage() {
       } finally { archiveToasts.delete(toastId) }
     } })
     archiveToasts.add(toastId)
+  }
+
+  async function changeArchive(item: Item) {
+    if (archivePending.has(item.id)) return
+    archivePending.add(item.id)
+    try {
+      const saved = await api.archiveItem(item.projectId, item.id, !item.isArchived, item.version)
+      if (!undoActive || project()?.id !== item.projectId) return
+      await itemChanged(saved)
+      if (!undoActive || project()?.id !== item.projectId) return
+      if (saved.isArchived) offerArchiveUndo(saved)
+      else notify(!loading() && !queryError() && !tableItems().some(row => row.id === saved.id)
+        ? "工作项已恢复，当前视图未显示该工作项"
+        : "工作项已恢复")
+    } finally { archivePending.delete(item.id) }
+  }
+
+  async function changeArchiveFromTable(item: Item) {
+    try { await changeArchive(item) }
+    catch (e) {
+      if (project()?.id !== item.projectId) return
+      const conflict = e instanceof ApiError && e.status === 412
+      setError(conflict ? `${errorMessage(e)} 请刷新后重试。` : errorMessage(e))
+      if (conflict) reloadData()
+    }
+  }
+
+  async function openTrashConfirmation(item: Item) {
+    if (!canTrash() || checkingTrash || trashing() || pendingTrash() ||
+      (drawerItem()?.id === item.id && detailDraft())) return
+    checkingTrash = true
+    const routeToken = routeSeq
+    try {
+      await api.checkTrashEligibility(item.projectId, item.id)
+      if (routeSeq === routeToken && project()?.id === item.projectId) setPendingTrash(item)
+    } catch (e) {
+      if (routeSeq === routeToken) notify(errorMessage(e))
+    } finally { checkingTrash = false }
+  }
+
+  async function confirmTrash() {
+    const item = pendingTrash()
+    if (!item || trashing() || !canTrash()) return
+    const routeToken = routeSeq
+    setTrashing(true)
+    try {
+      await api.trashItem(item.projectId, item.id, item.version)
+      if (routeSeq !== routeToken || project()?.id !== item.projectId) return
+      if (activeItemId === item.id) finishCloseDetail()
+      reloadData()
+      notify("工作项已移到回收站")
+    } catch (e) {
+      if (routeSeq !== routeToken) return
+      notify(errorMessage(e))
+      if (e instanceof ApiError && e.status === 412) reloadData()
+    } finally {
+      setPendingTrash(undefined)
+      setTrashing(false)
+    }
   }
 
   async function itemChanged(saved: Item) {
@@ -886,6 +954,18 @@ export function WorkspacePage() {
       <main class="workspace">
         <h1 class="sr-only">{project()!.name}</h1>
         {errorBanner}
+        <Show when={trashedLinkId()}>
+          <div class="banner-error" role="status">
+            <span>工作项已移到回收站。</span>
+            <Show when={currentRole() === "Owner"}>
+              <button type="button" class="btn btn-small"
+                onClick={() => navigate(`/projects/${project()!.id}/settings/trash`)}>打开回收站</button>
+            </Show>
+            <button type="button" class="icon-btn" aria-label="关闭回收站提示" onClick={finishCloseDetail}>
+              {createElement(X)}
+            </button>
+          </div>
+        </Show>
         <Show when={liveState()}>
           <small class="live-status" role="status">{liveState()}</small>
         </Show>
@@ -912,6 +992,8 @@ export function WorkspacePage() {
               onCreateItem={createItem}
               onLoadMore={() => void loadMore(groups()[0]?.choiceId ?? null)}
               onOpenDetail={openDetail}
+              canChangeLifecycle={canChangeLifecycle()} onToggleArchive={changeArchiveFromTable}
+              canTrash={canTrash()} onTrash={openTrashConfirmation}
               onReset={resetDraft}
               onReloadData={reloadData}
               onError={setError} hasActiveFilter={hasActiveFilter}
@@ -946,9 +1028,17 @@ export function WorkspacePage() {
           canWrite={canWrite()}
           canPrevious={adjacentAvailable(-1)} canNext={adjacentAvailable(1)}
           onNavigate={direction => void navigateItem(direction)}
-          onClose={closeDetail} onArchived={offerArchiveUndo} onItemChange={itemChanged} onError={setError}
+          onClose={closeDetail} canChangeLifecycle={canChangeLifecycle()} onToggleArchive={changeArchive}
+          canTrash={canTrash()} onTrash={openTrashConfirmation}
+          onItemChange={itemChanged} onError={setError}
           onDraftChange={setDetailDraft} />
       </Show>
+      <Show when={pendingTrash()} keyed>{item =>
+        <ConfirmDialog title="移到回收站" danger busy={trashing()} confirmDisabled={!canTrash()}
+          message={`#${item.number} ${item.title} 将移到回收站。可在项目设置的「回收站」中恢复。`}
+          confirmLabel="移到回收站" onConfirm={() => void confirmTrash()}
+          onCancel={() => { if (!trashing()) setPendingTrash(undefined) }} />
+      }</Show>
       <Show when={viewSettingsOpen() && project() && config()}>
         <ViewSettingsDialog project={project()!} config={config()!}
           onChange={next => updateDraft(next, false)}

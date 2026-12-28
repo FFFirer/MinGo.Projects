@@ -367,12 +367,23 @@ public static class ProjectsHost
         var items = project.MapGroup("/items").ProducesProblem(412).ProducesProblem(428);
         items.MapPost("/query", (Guid projectId, ItemQuery query, QueryService w) => w.Query(projectId, query));
         items.MapGet("/", (Guid projectId, ItemService w, bool archived = false) => w.ListItems(projectId, archived));
+        var trash = project.MapGroup("/trash");
+        trash.MapGet("/", (Guid projectId, ItemService w) => w.ListTrash(projectId));
+        trash.MapPost("/{id:guid}/restore", async (Guid projectId, Guid id, ItemService w, HttpContext ctx) =>
+            Tagged(ctx, await w.ChangeTrash(projectId, id, ctx.Request.Headers.IfMatch, trash: false)));
         items.MapPost("/", async (Guid projectId, NewItem input, ItemService w, HttpContext ctx) =>
         {
             var i = Tagged(ctx, await w.CreateItem(projectId, input));
             return TypedResults.Created($"/api/v1/projects/{projectId}/items/{i.Id}", i);
         });
         var item = items.MapGroup("/{id:guid}");
+        item.MapGet("/trash-eligibility", async (Guid projectId, Guid id, ItemService w) =>
+        {
+            await w.CheckTrashEligibility(projectId, id);
+            return TypedResults.NoContent();
+        });
+        item.MapPost("/trash", async (Guid projectId, Guid id, ItemService w, HttpContext ctx) =>
+            Tagged(ctx, await w.ChangeTrash(projectId, id, ctx.Request.Headers.IfMatch, trash: true)));
         item.MapGet("/", async (Guid projectId, Guid id, ItemService w, HttpContext ctx) =>
             Tagged(ctx, await w.GetItem(projectId, id)));
         item.MapPatch("/", async (Guid projectId, Guid id, ItemPatch patch, ItemService w, HttpContext ctx) =>

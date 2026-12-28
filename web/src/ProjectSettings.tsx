@@ -5,7 +5,7 @@ import {
   createElement
 } from "lucide"
 import {
-  api, errorMessage, type Choice, type Field, type Member, type Project, type SavedView
+  api, errorMessage, type Choice, type Field, type Member, type Project, type SavedView, type TrashedItem
 } from "./api"
 import { useAuth } from "./Auth"
 import { ExternalEventsSection } from "./ExternalEventsSection"
@@ -16,7 +16,7 @@ import { ConfirmDialog, ErrorState, Spinner, isImeEvent, notify } from "./ui"
 
 const TYPES = ["SingleSelect", "MultiSelect", "Text", "Number", "Boolean", "Date", "URL", "User"]
 const ROLES = ["Owner", "Editor", "Viewer"]
-const SECTIONS = ["general", "fields", "members", "views", "integrations", "danger"]
+const SECTIONS = ["general", "fields", "members", "views", "integrations", "trash", "danger"]
 
 const PROJECT_NAV: SettingsNavItem[] = [
   { id: "general", label: "基本信息", href: "general", icon: FileText },
@@ -24,6 +24,7 @@ const PROJECT_NAV: SettingsNavItem[] = [
   { id: "members", label: "项目成员", href: "members", icon: Users },
   { id: "views", label: "视图管理", href: "views", icon: Settings2 },
   { id: "integrations", label: "外部事件", href: "integrations", icon: Webhook },
+  { id: "trash", label: "回收站", href: "trash", icon: Trash2 },
   { id: "danger", label: "危险操作", href: "danger", icon: ShieldAlert }
 ]
 
@@ -586,6 +587,79 @@ function DangerSection(props: {
   </section>
 }
 
+function TrashSection(props: { project: Project }) {
+  const [items, setItems] = createSignal<TrashedItem[]>([])
+  const [loading, setLoading] = createSignal(true)
+  const [error, setError] = createSignal("")
+  const [restoring, setRestoring] = createSignal("")
+  let seq = 0
+
+  async function refresh(projectId: string) {
+    const token = ++seq
+    try {
+      const list = await api.listTrash(projectId)
+      if (token === seq) { setItems(list); setError("") }
+    } catch (e) {
+      if (token === seq) { setItems([]); setError(errorMessage(e)) }
+    } finally {
+      if (token === seq) setLoading(false)
+    }
+  }
+
+  createEffect(() => props.project.id, id => {
+    setItems([])
+    setLoading(true)
+    void refresh(id)
+    const source = new EventSource(`/api/v1/projects/${id}/events`)
+    const sync = () => { void refresh(id) }
+    source.onopen = sync
+    for (const event of ["item.changed", "member.changed", "access.revoked"])
+      source.addEventListener(event, sync)
+    onCleanup(() => { seq++; source.close() })
+  })
+
+  async function restore(item: TrashedItem) {
+    const id = props.project.id
+    if (restoring() || props.project.archivedAt) return
+    setRestoring(item.id)
+    try {
+      await api.restoreTrashedItem(id, item.id, item.version)
+      if (props.project.id !== id) return
+      await refresh(id)
+      notify(item.isArchived ? "工作项已恢复到归档查询" : "工作项已恢复")
+    } catch (e) {
+      if (props.project.id !== id) return
+      await refresh(id)
+      notify(errorMessage(e))
+    } finally { setRestoring("") }
+  }
+
+  return <section class="settings-section" aria-label="回收站">
+    <h2>回收站</h2>
+    <Show when={props.project.archivedAt}><p>项目归档期间仅可查看回收站。</p></Show>
+    <Show when={error()}>
+      <p class="inline-error" role="alert">{error()}</p>
+      <button type="button" class="btn" onClick={() => void refresh(props.project.id)}>重试</button>
+    </Show>
+    <Show when={loading()}><Spinner label="正在加载回收站" /></Show>
+    <Show when={!loading() && !error() && items().length === 0}><p>回收站为空。</p></Show>
+    <div class="view-settings-list">
+      <For each={items()}>{item =>
+        <article class="view-settings-row">
+          <div>
+            <strong>#{item.number} {item.title}</strong>
+            <p>{item.isArchived ? "删除前已归档" : "删除前未归档"}</p>
+          </div>
+          <button type="button" class="btn btn-small" aria-label={`恢复工作项 #${item.number} ${item.title}`}
+            disabled={!!restoring() || !!props.project.archivedAt} onClick={() => void restore(item)}>
+            {restoring() === item.id ? "正在恢复…" : "恢复工作项"}
+          </button>
+        </article>
+      }</For>
+    </div>
+  </section>
+}
+
 export function ProjectSettingsPage() {
   const params = useParams()
   const auth = useAuth()
@@ -643,7 +717,8 @@ export function ProjectSettingsPage() {
   const canManageFields = () => role() === "Owner"
   const canManageViews = () => role() === "Owner" || role() === "Editor"
   const base = () => `/projects/${projectId()}/settings`
-  const nav = () => PROJECT_NAV.map(item => ({ ...item, href: `${base()}/${item.href}` }))
+  const nav = () => PROJECT_NAV.filter(item => item.id !== "trash" || canManageFields())
+    .map(item => ({ ...item, href: `${base()}/${item.href}` }))
 
   return <SettingsLayout title={project() ? `${project()!.name} · 项目设置` : "项目设置"}
     navLabel="项目设置导航" nav={nav()} active={active()}
@@ -678,6 +753,11 @@ export function ProjectSettingsPage() {
           <Show when={active() === "danger"}>
             <DangerSection project={project()!} canManage={canManageFields()}
               onProjectChange={updated => setProject(updated)} />
+          </Show>
+          <Show when={active() === "trash"}>
+            <Show when={canManageFields()} fallback={<p role="alert">当前角色无权查看回收站。</p>}>
+              <TrashSection project={project()!} />
+            </Show>
           </Show>
         </Show>
       </Show>
